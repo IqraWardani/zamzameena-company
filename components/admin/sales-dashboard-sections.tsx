@@ -12,6 +12,7 @@ import {
 } from "@/components/admin/sales-member-form";
 import { ClientSalesCharts } from "@/components/admin/client-sales-charts";
 import { prisma } from "@/lib/db";
+import { isSalesPosition } from "@/lib/sales/hierarchy";
 import { SALES_POSITION_LABELS, type SalesPosition } from "@/lib/sales/labels";
 import { calculateSalesTargetAchievement } from "@/lib/sales/target-achievement";
 import { saveSalesMember } from "@/lib/sales/actions";
@@ -38,6 +39,7 @@ type SalesSupervisor = {
   id: string;
   fullName: string;
   position: SalesPosition;
+  activeDirectReports?: number;
 };
 
 type SalesPerformanceRow = {
@@ -378,8 +380,8 @@ async function SalesMemberSection({
   query: SalesPageSearchParams;
   supervisors: SalesSupervisor[];
 }) {
-  const positionFilter = ["director", "arm", "branch_manager", "sales"].includes(query.position ?? "")
-    ? query.position as SalesPosition
+  const positionFilter = isSalesPosition(query.position)
+    ? query.position
     : undefined;
   const statusFilter: "active" | "inactive" =
     query.status === "inactive" ? "inactive" : "active";
@@ -464,6 +466,7 @@ async function SalesMemberSection({
             <option value="">Semua jabatan</option>
             <option value="director">Direktur Pemasaran</option>
             <option value="arm">ARM</option>
+            <option value="marketing">Marketing</option>
             <option value="branch_manager">Kepala Cabang</option>
             <option value="sales">Sales</option>
           </select>
@@ -472,9 +475,11 @@ async function SalesMemberSection({
           Atasan
           <select defaultValue={supervisorFilter ?? ""} name="supervisorId">
             <option value="">Semua atasan</option>
-            {supervisors.map((supervisor) => (
-              <option key={supervisor.id} value={supervisor.id}>{supervisor.fullName}</option>
-            ))}
+            {supervisors
+              .filter((supervisor) => supervisor.position !== "marketing" && supervisor.position !== "sales")
+              .map((supervisor) => (
+                <option key={supervisor.id} value={supervisor.id}>{supervisor.fullName}</option>
+              ))}
           </select>
         </label>
         <label>
@@ -537,7 +542,12 @@ async function SalesMemberSection({
                     </td>
                     <td>
                       <span className="zas-admin-table-secondary">
-                        {member.supervisor?.person.fullName ?? "Direktur Pemasaran"}
+                        {member.supervisor?.person.fullName ??
+                          (member.position === "director"
+                            ? "Puncak Struktur"
+                            : member.position === "marketing"
+                              ? "Independen (Tanpa Atasan)"
+                              : "Langsung di bawah Admin")}
                       </span>
                     </td>
                     <td>{member.region}</td>

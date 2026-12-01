@@ -7,6 +7,8 @@ import { redirect } from "next/navigation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { prisma } from "@/lib/db";
 import { buildAttributionCommissionAdjustments } from "@/lib/sales/commission-calculation";
+import { checkSalesMemberPlacement } from "@/lib/sales/hierarchy";
+import type { SalesPosition } from "@/lib/sales/labels";
 import { allocateSalesMemberCode } from "@/lib/sales/member-code";
 import {
   validateSalesMember,
@@ -69,6 +71,72 @@ async function salesManagerIsStillAuthorized(
   return user !== null;
 }
 
+async function validatePlacementInTransaction(
+  transaction: Prisma.TransactionClient,
+  input: {
+    eventId: string;
+    excludeMemberId?: string;
+    position: SalesPosition;
+    status: "active" | "inactive";
+    supervisorMemberId: string | null;
+  },
+) {
+  await transaction.$queryRaw(
+    Prisma.sql`SELECT id FROM public.events WHERE id = ${input.eventId}::uuid FOR UPDATE`,
+  );
+
+  const [supervisor, activeCountForPosition, activeDirectReportsForSupervisor] =
+    await Promise.all([
+      input.supervisorMemberId
+        ? transaction.salesMember.findFirst({
+            where: {
+              id: input.supervisorMemberId,
+              eventId: input.eventId,
+            },
+            select: {
+              id: true,
+              eventId: true,
+              position: true,
+              status: true,
+            },
+          })
+        : Promise.resolve(null),
+      input.status === "active"
+        ? transaction.salesMember.count({
+            where: {
+              eventId: input.eventId,
+              position: input.position,
+              status: "active",
+              ...(input.excludeMemberId ? { id: { not: input.excludeMemberId } } : {}),
+            },
+          })
+        : Promise.resolve(0),
+      input.status === "active" && input.supervisorMemberId
+        ? transaction.salesMember.count({
+            where: {
+              eventId: input.eventId,
+              supervisorMemberId: input.supervisorMemberId,
+              status: "active",
+              ...(input.excludeMemberId ? { id: { not: input.excludeMemberId } } : {}),
+            },
+          })
+        : Promise.resolve(0),
+    ]);
+
+  const placement = checkSalesMemberPlacement({
+    eventId: input.eventId,
+    position: input.position,
+    status: input.status,
+    supervisor,
+    supervisorMemberId: input.supervisorMemberId,
+    activeCountForPosition,
+    activeDirectReportsForSupervisor,
+  });
+  if (!placement.valid) {
+    throw new SalesMemberInputError(placement.error);
+  }
+}
+
 export async function saveSalesMember(
   eventId: string,
   memberId: string | null,
@@ -95,26 +163,6 @@ export async function saveSalesMember(
         throw new Error("Sales-management permission changed during the request.");
       }
 
-      if (input.supervisorMemberId) {
-        const expectedPosition = input.position === "arm"
-          ? "director"
-          : input.position === "branch_manager"
-            ? "arm"
-            : "branch_manager";
-        const supervisor = await transaction.salesMember.findFirst({
-          where: {
-            id: input.supervisorMemberId,
-            eventId,
-            status: "active",
-            position: expectedPosition,
-          },
-          select: { id: true },
-        });
-        if (!supervisor) {
-          throw new SalesMemberInputError("Pilih atasan aktif dengan jabatan yang sesuai.");
-        }
-      }
-
       const current = memberId
         ? await transaction.salesMember.findFirst({
             where: { id: memberId, eventId },
@@ -123,6 +171,7 @@ export async function saveSalesMember(
               personId: true,
               referralCode: true,
               position: true,
+              status: true,
               supervisorMemberId: true,
             },
           })
@@ -136,6 +185,14 @@ export async function saveSalesMember(
           "Jabatan tidak dapat diubah karena menjadi bagian dari kode referral event.",
         );
       }
+
+      await validatePlacementInTransaction(transaction, {
+        eventId,
+        excludeMemberId: current?.id,
+        position: input.position,
+        status: current?.status ?? "active",
+        supervisorMemberId: input.supervisorMemberId,
+      });
 
       let person: {
         id: string;
@@ -397,13 +454,22 @@ export async function toggleSalesMemberStatus(
     const outcome = await prisma.$transaction(async (transaction) => {
       const member = await transaction.salesMember.findFirst({
         where: { id: memberId, eventId },
-        select: { id: true, status: true, position: true },
+        select: { id: true, status: true, position: true, supervisorMemberId: true },
       });
       if (!member) return "missing" as const;
       if (!(await salesManagerIsStillAuthorized(transaction, session.id, eventId))) {
         return "forbidden" as const;
       }
       const status = member.status === "active" ? "inactive" : "active";
+      if (status === "active") {
+        await validatePlacementInTransaction(transaction, {
+          eventId,
+          excludeMemberId: member.id,
+          position: member.position,
+          status: "active",
+          supervisorMemberId: member.supervisorMemberId,
+        });
+      }
       await transaction.salesMember.update({
         where: { id: member.id },
         data: { status },
@@ -424,6 +490,7 @@ export async function toggleSalesMemberStatus(
     revalidatePath("/admin/sales");
   } catch (error) {
     if (isNextRedirectSignal(error)) throw error;
+    if (error instanceof SalesMemberInputError) throw new Error(error.message);
     console.error("Sales member status update failed.", error);
     throw new Error("Status anggota belum berhasil diubah. Pastikan atasan aktif dan struktur valid.");
   }

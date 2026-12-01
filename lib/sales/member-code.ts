@@ -13,6 +13,10 @@ const SALES_MEMBER_CODE_SEQUENCES: Record<
     prefix: "ARM",
     sequenceName: "public.sales_member_code_arm_seq",
   },
+  marketing: {
+    prefix: "MKT",
+    sequenceName: "public.sales_member_code_mkt_seq",
+  },
   branch_manager: {
     prefix: "KCB",
     sequenceName: "public.sales_member_code_kcb_seq",

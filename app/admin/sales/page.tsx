@@ -9,6 +9,10 @@ import {
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { prisma } from "@/lib/db";
 import { saveSalesMember } from "@/lib/sales/actions";
+import {
+  SALES_POSITION_TARGETS,
+  TOTAL_SALES_TARGET,
+} from "@/lib/sales/hierarchy";
 import type { SalesPosition } from "@/lib/sales/labels";
 
 const UUID_PATTERN =
@@ -73,6 +77,11 @@ export default async function SalesManagementPage({
         id: true,
         position: true,
         person: { select: { fullName: true } },
+        _count: {
+          select: {
+            subordinates: { where: { status: "active" } },
+          },
+        },
       },
       orderBy: [{ position: "asc" }, { person: { fullName: "asc" } }],
     }),
@@ -82,10 +91,12 @@ export default async function SalesManagementPage({
     id: member.id,
     fullName: member.person.fullName,
     position: member.position,
+    activeDirectReports: member._count.subordinates,
   }));
   const counts: Record<SalesPosition, number> = {
     director: 0,
     arm: 0,
+    marketing: 0,
     branch_manager: 0,
     sales: 0,
   };
@@ -123,12 +134,22 @@ export default async function SalesManagementPage({
           </div>
         </form>
         <div className="zas-sales-structure-summary">
-          <span><small>Direktur Pemasaran</small><strong>{counts.director}<em> / 1</em></strong></span>
-          <span><small>ARM</small><strong>{counts.arm}<em> / 5</em></strong></span>
-          <span><small>Kepala Cabang</small><strong>{counts.branch_manager}<em> / 25</em></strong></span>
-          <span><small>Sales</small><strong>{counts.sales}<em> / 50</em></strong></span>
-          <span><small>Total anggota</small><strong>{totalMembers}<em> / 81</em></strong></span>
+          <span><small>Direktur Pemasaran</small><strong>{counts.director}<em> / {SALES_POSITION_TARGETS.director}</em></strong></span>
+          <span><small>ARM</small><strong>{counts.arm}<em> / {SALES_POSITION_TARGETS.arm}</em></strong></span>
+          <span><small>Marketing</small><strong>{counts.marketing}<em> / {SALES_POSITION_TARGETS.marketing}</em></strong></span>
+          <span><small>Kepala Cabang</small><strong>{counts.branch_manager}<em> / {SALES_POSITION_TARGETS.branch_manager}</em></strong></span>
+          <span><small>Sales</small><strong>{counts.sales}<em> / {SALES_POSITION_TARGETS.sales}</em></strong></span>
+          <span><small>Total anggota</small><strong>{totalMembers}<em> / {TOTAL_SALES_TARGET}</em></strong></span>
         </div>
+      </section>
+
+      <section aria-labelledby="sales-hierarchy-info-title" className="zas-admin-card zas-admin-wide-card">
+        <h2 id="sales-hierarchy-info-title">Informasi Struktur Organisasi</h2>
+        <p>
+          <strong>Direktur Pemasaran</strong> (opsional, maks. {SALES_POSITION_TARGETS.director}) berada di puncak struktur.{" "}
+          <strong>ARM</strong> (maks. {SALES_POSITION_TARGETS.arm}) sejajar dengan <strong>Marketing</strong> dan dapat didaftarkan langsung oleh Admin tanpa Direktur atau ditempatkan di bawah Direktur jika tersedia; tiap ARM membawahi maksimal 5 <strong>Kepala Cabang</strong> (total maks. {SALES_POSITION_TARGETS.branch_manager}), dan tiap Kepala Cabang membawahi maksimal 2 <strong>Sales</strong> (total maks. {SALES_POSITION_TARGETS.sales}).{" "}
+          <strong>Marketing</strong> (maks. {SALES_POSITION_TARGETS.marketing}) bersifat independen tanpa atasan dan tidak membawahi jabatan lain.
+        </p>
       </section>
 
       {canManage && (

@@ -101,6 +101,7 @@ export function PublicRegistrationForm({
     switch (position) {
       case "director": return "Direktur Pemasaran";
       case "arm": return "ARM";
+      case "marketing": return "Marketing";
       case "branch_manager": return "Kepala Cabang";
       case "sales": return "Sales";
       default: return "Jabatan tidak dikenal";

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import type { SalesPosition } from "../lib/sales/labels";
 import {
   registerParticipant,
   registrationConfirmationForClient,
@@ -105,7 +106,7 @@ class MemoryRegistrationRepository implements RegistrationRepository {
   activeReferral: {
     id: string;
     referralCode: string;
-    position: "director" | "arm" | "branch_manager" | "sales";
+    position: SalesPosition;
   } | null = {
     id: SELLER_ID,
     referralCode: "ARM-IQRA",
@@ -574,4 +575,28 @@ test("the public registration page has no participant or registration lookup pro
   );
   assert.doesNotMatch(page, /participantProfile|participant_profiles|registrationNumber/);
   assert.match(page, /ticketTypes/);
+});
+
+test("independent Marketing referral codes attribute registrations without ARM or Branch Manager", async () => {
+  const marketingId = "00000000-0000-4000-8000-000000000055";
+  const repository = new MemoryRegistrationRepository();
+  repository.activeReferral = {
+    id: marketingId,
+    referralCode: "MKT-SPS-001",
+    position: "marketing",
+  };
+  const input = validateParticipantRegistration(
+    registrationForm({ referralCode: "mkt-sps-001" }),
+  );
+  if (!input.success) throw new Error(input.error);
+
+  const result = await registerParticipant(repository, "zas-summit", input.data, {
+    now: NOW,
+    registrationNumber: () => "ZAS-2027-MKT0001",
+  });
+
+  assert.equal(result.success, true);
+  const registration = [...repository.registrations.values()][0];
+  assert.equal(registration?.sellerMemberId, marketingId);
+  assert.equal(registration?.referralCodeSnapshot, "MKT-SPS-001");
 });

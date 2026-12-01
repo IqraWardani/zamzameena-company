@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { SalesPosition } from "@/lib/sales/labels";
 import type { ParticipantRegistrationInput } from "@/lib/registration/validation";
 import {
   createInvoiceNumber,
@@ -32,7 +33,7 @@ type ParticipantRecord = { id: string };
 type SalesReferralRecord = {
   id: string;
   referralCode: string;
-  position: "director" | "arm" | "branch_manager" | "sales";
+  position: SalesPosition;
 };
 
 export interface RegistrationTransaction {

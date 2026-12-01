@@ -7,6 +7,11 @@ import {
 } from "../lib/sales/commission-calculation";
 import { selectSalesTrend } from "../lib/sales/chart-data";
 import { formatSalesMemberCode } from "../lib/sales/member-code";
+import {
+  checkSalesMemberPlacement,
+  SALES_POSITION_TARGETS,
+  TOTAL_SALES_TARGET,
+} from "../lib/sales/hierarchy";
 import { calculateSalesTargetAchievement } from "../lib/sales/target-achievement";
 import { validateSalesMember } from "../lib/sales/validation";
 import {
@@ -90,11 +95,14 @@ test("member codes use the role prefix and continue numbering without truncation
     formatSalesMemberCode("director", "2"),
     formatSalesMemberCode("arm", "1"),
     formatSalesMemberCode("arm", "2"),
+    formatSalesMemberCode("marketing", "1"),
+    formatSalesMemberCode("marketing", "2"),
     formatSalesMemberCode("branch_manager", "1"),
     formatSalesMemberCode("branch_manager", "2"),
     formatSalesMemberCode("sales", "1"),
     formatSalesMemberCode("sales", "2"),
   ];
+  assert.equal(formatSalesMemberCode("marketing", "1"), "MKT-001");
   assert.equal(new Set(issuedCodes).size, issuedCodes.length);
 });
 
@@ -232,4 +240,219 @@ test("event target achievement handles ordinary, over-quota, and unavailable tar
     progressPercent: 0,
     remaining: null,
   });
+});
+
+test("new sales hierarchy targets sum to 86 personnel across 5 positions", () => {
+  assert.deepEqual(SALES_POSITION_TARGETS, {
+    director: 1,
+    arm: 5,
+    marketing: 5,
+    branch_manager: 25,
+    sales: 50,
+  });
+  assert.equal(TOTAL_SALES_TARGET, 86);
+});
+
+test("ARM can be registered without a Marketing Director or placed under an active Director", () => {
+  const eventId = "00000000-0000-4000-8000-000000000010";
+  const directorId = "00000000-0000-4000-8000-000000000011";
+
+  const armWithoutDirectorInput = validateSalesMember(
+    memberForm({ position: "arm", supervisorMemberId: "" }),
+  );
+  assert.equal(armWithoutDirectorInput.success, true);
+
+  const armWithoutDirectorPlacement = checkSalesMemberPlacement({
+    eventId,
+    position: "arm",
+    status: "active",
+    supervisor: null,
+    supervisorMemberId: null,
+    activeCountForPosition: 0,
+    activeDirectReportsForSupervisor: 0,
+  });
+  assert.deepEqual(armWithoutDirectorPlacement, { valid: true });
+
+  const armWithDirectorInput = validateSalesMember(
+    memberForm({ position: "arm", supervisorMemberId: directorId }),
+  );
+  assert.equal(armWithDirectorInput.success, true);
+
+  const armWithDirectorPlacement = checkSalesMemberPlacement({
+    eventId,
+    position: "arm",
+    status: "active",
+    supervisor: { id: directorId, eventId, position: "director", status: "active" },
+    supervisorMemberId: directorId,
+    activeCountForPosition: 1,
+    activeDirectReportsForSupervisor: 0,
+  });
+  assert.deepEqual(armWithDirectorPlacement, { valid: true });
+});
+
+test("Marketing is independent without a supervisor and cannot supervise other roles", () => {
+  const eventId = "00000000-0000-4000-8000-000000000010";
+  const marketingId = "00000000-0000-4000-8000-000000000012";
+  const armId = "00000000-0000-4000-8000-000000000013";
+
+  const marketingValid = validateSalesMember(
+    memberForm({ position: "marketing", supervisorMemberId: "" }),
+  );
+  assert.equal(marketingValid.success, true);
+
+  const marketingWithSupervisor = validateSalesMember(
+    memberForm({ position: "marketing", supervisorMemberId: armId }),
+  );
+  assert.equal(marketingWithSupervisor.success, false);
+  if (!marketingWithSupervisor.success) {
+    assert.ok(marketingWithSupervisor.fieldErrors.supervisorMemberId);
+  }
+
+  const marketingAsSupervisorForBm = checkSalesMemberPlacement({
+    eventId,
+    position: "branch_manager",
+    status: "active",
+    supervisor: { id: marketingId, eventId, position: "marketing", status: "active" },
+    supervisorMemberId: marketingId,
+    activeCountForPosition: 0,
+    activeDirectReportsForSupervisor: 0,
+  });
+  assert.equal(marketingAsSupervisorForBm.valid, false);
+
+  const marketingAsSupervisorForSales = checkSalesMemberPlacement({
+    eventId,
+    position: "sales",
+    status: "active",
+    supervisor: { id: marketingId, eventId, position: "marketing", status: "active" },
+    supervisorMemberId: marketingId,
+    activeCountForPosition: 0,
+    activeDirectReportsForSupervisor: 0,
+  });
+  assert.equal(marketingAsSupervisorForSales.valid, false);
+});
+
+test("Kepala Cabang requires an ARM and Sales requires a Kepala Cabang from the same event", () => {
+  const eventId = "00000000-0000-4000-8000-000000000010";
+  const otherEventId = "00000000-0000-4000-8000-000000000099";
+  const armId = "00000000-0000-4000-8000-000000000013";
+  const bmId = "00000000-0000-4000-8000-000000000014";
+
+  assert.equal(
+    validateSalesMember(memberForm({ position: "branch_manager", supervisorMemberId: "" })).success,
+    false,
+  );
+  assert.equal(
+    validateSalesMember(memberForm({ position: "sales", supervisorMemberId: "" })).success,
+    false,
+  );
+
+  assert.deepEqual(
+    checkSalesMemberPlacement({
+      eventId,
+      position: "branch_manager",
+      status: "active",
+      supervisor: { id: armId, eventId, position: "arm", status: "active" },
+      supervisorMemberId: armId,
+      activeCountForPosition: 0,
+      activeDirectReportsForSupervisor: 0,
+    }),
+    { valid: true },
+  );
+
+  assert.equal(
+    checkSalesMemberPlacement({
+      eventId,
+      position: "branch_manager",
+      status: "active",
+      supervisor: { id: armId, eventId: otherEventId, position: "arm", status: "active" },
+      supervisorMemberId: armId,
+      activeCountForPosition: 0,
+      activeDirectReportsForSupervisor: 0,
+    }).valid,
+    false,
+  );
+
+  assert.deepEqual(
+    checkSalesMemberPlacement({
+      eventId,
+      position: "sales",
+      status: "active",
+      supervisor: { id: bmId, eventId, position: "branch_manager", status: "active" },
+      supervisorMemberId: bmId,
+      activeCountForPosition: 0,
+      activeDirectReportsForSupervisor: 0,
+    }),
+    { valid: true },
+  );
+});
+
+test("position and direct-report limits enforce 1 Director, 5 ARMs, 5 Marketing, 5 BM per ARM, and 2 Sales per BM", () => {
+  const eventId = "00000000-0000-4000-8000-000000000010";
+  const armId = "00000000-0000-4000-8000-000000000013";
+  const bmId = "00000000-0000-4000-8000-000000000014";
+
+  assert.equal(
+    checkSalesMemberPlacement({
+      eventId,
+      position: "director",
+      status: "active",
+      supervisor: null,
+      supervisorMemberId: null,
+      activeCountForPosition: 1,
+      activeDirectReportsForSupervisor: 0,
+    }).valid,
+    false,
+  );
+
+  assert.equal(
+    checkSalesMemberPlacement({
+      eventId,
+      position: "arm",
+      status: "active",
+      supervisor: null,
+      supervisorMemberId: null,
+      activeCountForPosition: 5,
+      activeDirectReportsForSupervisor: 0,
+    }).valid,
+    false,
+  );
+
+  assert.equal(
+    checkSalesMemberPlacement({
+      eventId,
+      position: "marketing",
+      status: "active",
+      supervisor: null,
+      supervisorMemberId: null,
+      activeCountForPosition: 5,
+      activeDirectReportsForSupervisor: 0,
+    }).valid,
+    false,
+  );
+
+  assert.equal(
+    checkSalesMemberPlacement({
+      eventId,
+      position: "branch_manager",
+      status: "active",
+      supervisor: { id: armId, eventId, position: "arm", status: "active" },
+      supervisorMemberId: armId,
+      activeCountForPosition: 4,
+      activeDirectReportsForSupervisor: 5,
+    }).valid,
+    false,
+  );
+
+  assert.equal(
+    checkSalesMemberPlacement({
+      eventId,
+      position: "sales",
+      status: "active",
+      supervisor: { id: bmId, eventId, position: "branch_manager", status: "active" },
+      supervisorMemberId: bmId,
+      activeCountForPosition: 10,
+      activeDirectReportsForSupervisor: 2,
+    }).valid,
+    false,
+  );
 });

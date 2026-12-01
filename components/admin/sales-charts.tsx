@@ -13,9 +13,10 @@ type SalesPersonPoint = {
   tickets: number;
 };
 
-const POSITION_OPTIONS: Array<{ value: SalesPosition | "director"; label: string }> = [
-  { value: "director", label: "Direktur Pemasaran" },
+const POSITION_OPTIONS: Array<{ value: SalesPosition; label: string }> = [
+  { value: "director", label: SALES_POSITION_LABELS.director },
   { value: "arm", label: SALES_POSITION_LABELS.arm },
+  { value: "marketing", label: SALES_POSITION_LABELS.marketing },
   { value: "branch_manager", label: SALES_POSITION_LABELS.branch_manager },
   { value: "sales", label: SALES_POSITION_LABELS.sales },
 ];
@@ -124,7 +125,7 @@ export function SalesCharts({
 }) {
   const [period, setPeriod] = useState<"7" | "30" | "90" | "all">("30");
   const [trendMemberId, setTrendMemberId] = useState("all");
-  const [position, setPosition] = useState<SalesPosition | "director" | "all">("all");
+  const [position, setPosition] = useState<SalesPosition | "all">("all");
   const [showAll, setShowAll] = useState(false);
   const [activePoint, setActivePoint] = useState<SalesTrendPoint | null>(null);
 

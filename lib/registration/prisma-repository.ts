@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import type { SalesPosition } from "@/lib/sales/labels";
 import type {
   RegistrationRepository,
   RegistrationTransaction,
@@ -67,7 +68,7 @@ export const prismaRegistrationRepository: RegistrationRepository = {
           const [member] = await transaction.$queryRaw<{
             id: string;
             referral_code: string;
-            position: "director" | "arm" | "branch_manager" | "sales";
+            position: SalesPosition;
           }[]>(
             Prisma.sql`
               SELECT id, referral_code, position
@@ -90,7 +91,7 @@ export const prismaRegistrationRepository: RegistrationRepository = {
           const [member] = await transaction.$queryRaw<{
             id: string;
             referral_code: string;
-            position: "director" | "arm" | "branch_manager" | "sales";
+            position: SalesPosition;
           }[]>(
             Prisma.sql`
               SELECT id, referral_code, position

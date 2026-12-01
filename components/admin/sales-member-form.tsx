@@ -11,6 +11,12 @@ import {
 import { FormFieldLabel } from "@/components/form-field-label";
 import { usePreservedActionState } from "@/components/admin/use-preserved-action-state";
 import type { SalesMemberFormState } from "@/lib/sales/actions";
+import {
+  getAllowedSupervisorPosition,
+  getMaxReportsPerSupervisor,
+  isSupervisorRequired,
+  SALES_POSITION_RULES,
+} from "@/lib/sales/hierarchy";
 import { SALES_POSITION_LABELS, type SalesPosition } from "@/lib/sales/labels";
 
 export type SalesMemberFormValues = {
@@ -44,24 +50,17 @@ function isSalesPersonOption(person: unknown): person is SalesPersonOption {
   );
 }
 
-const REFERRAL_PREFIX: Record<SalesPosition, string> = {
-  director: "DIR",
-  arm: "ARM",
-  branch_manager: "KCB",
-  sales: "SLS",
+type SalesSupervisorOption = {
+  id: string;
+  fullName: string;
+  position: SalesPosition;
+  activeDirectReports?: number;
 };
-
-function requiredSupervisorPosition(position: SalesPosition): SalesPosition | null {
-  if (position === "director") return null;
-  if (position === "arm") return "director";
-  if (position === "branch_manager") return "arm";
-  return "branch_manager";
-}
 
 function nextSalesPosition(supervisors: Array<{ position: SalesPosition }>): SalesPosition {
   const activePositions = new Set(supervisors.map((supervisor) => supervisor.position));
-  if (!activePositions.has("director")) return "director";
   if (!activePositions.has("arm")) return "arm";
+  if (!activePositions.has("marketing")) return "marketing";
   if (!activePositions.has("branch_manager")) return "branch_manager";
   return "sales";
 }
@@ -77,7 +76,7 @@ export function SalesMemberForm({
 }: {
   action: SalesMemberFormAction;
   values?: SalesMemberFormValues;
-  supervisors: Array<{ id: string; fullName: string; position: SalesPosition }>;
+  supervisors: SalesSupervisorOption[];
   formId: string;
   eventCode: string | null;
   eventId: string;
@@ -86,6 +85,9 @@ export function SalesMemberForm({
   const isEditing = Boolean(values);
   const [position, setPosition] = useState<SalesPosition>(
     values?.position ?? nextSalesPosition(supervisors),
+  );
+  const [supervisorMemberId, setSupervisorMemberId] = useState<string>(
+    values?.supervisorMemberId ?? "",
   );
   const [selectedPerson, setSelectedPerson] = useState<SalesPersonOption | null>(null);
   const [personSearch, setPersonSearch] = useState("");
@@ -98,6 +100,7 @@ export function SalesMemberForm({
   const normalizedPersonSearch = personSearch.trim();
   const resetAddFormState = useCallback(() => {
     setPosition(nextSalesPosition(supervisors));
+    setSupervisorMemberId("");
     setSelectedPerson(null);
     setPersonSearch("");
     setPersonSearchResults([]);
@@ -121,7 +124,7 @@ export function SalesMemberForm({
   const [dismissedState, setDismissedState] = useState<SalesMemberFormState | null>(null);
   const submissionLocked = useRef(false);
   const fieldErrors = state.fieldErrors ?? {};
-  const previewCode = values?.referralCode ?? (eventCode ? `${REFERRAL_PREFIX[position]}-${eventCode}-${String(nextSequenceByPosition?.[position] ?? 1).padStart(3, "0")}` : "Atur kode event terlebih dahulu");
+  const previewCode = values?.referralCode ?? (eventCode ? `${SALES_POSITION_RULES[position].referralPrefix}-${eventCode}-${String(nextSequenceByPosition?.[position] ?? 1).padStart(3, "0")}` : "Atur kode event terlebih dahulu");
   const hasExistingPerson = isEditing || Boolean(selectedPerson);
   const currentSearchStatus = personSearchResultQuery === normalizedPersonSearch
     ? personSearchStatus
@@ -129,9 +132,21 @@ export function SalesMemberForm({
   const currentSearchResults = personSearchResultQuery === normalizedPersonSearch
     ? personSearchResults
     : [];
-  const expectedSupervisorPosition = requiredSupervisorPosition(position);
-  const hasEligibleSupervisor = !expectedSupervisorPosition ||
-    supervisors.some((supervisor) => supervisor.position === expectedSupervisorPosition);
+  const expectedSupervisorPosition = getAllowedSupervisorPosition(position);
+  const supervisorRequired = isSupervisorRequired(position);
+  const maxDirectReports = getMaxReportsPerSupervisor(position);
+  const eligibleSupervisors = expectedSupervisorPosition
+    ? supervisors.filter(
+        (supervisor) => supervisor.position === expectedSupervisorPosition,
+      )
+    : [];
+  const hasEligibleSupervisor = !supervisorRequired ||
+    eligibleSupervisors.some(
+      (supervisor) =>
+        maxDirectReports === null ||
+        (supervisor.activeDirectReports ?? 0) < maxDirectReports ||
+        supervisor.id === values?.supervisorMemberId,
+    );
   const notificationError = clientError ?? state.error;
   const notificationVisible = clientError
     ? !clientErrorDismissed
@@ -239,9 +254,10 @@ export function SalesMemberForm({
       const firstInvalidField = event.currentTarget.querySelector<HTMLElement>(":invalid");
       setClientError(
         firstInvalidField?.getAttribute("name") === "supervisorMemberId" &&
+          supervisorRequired &&
           expectedSupervisorPosition &&
           !hasEligibleSupervisor
-          ? `Belum ada ${SALES_POSITION_LABELS[expectedSupervisorPosition]} aktif untuk jabatan ini. Tambahkan atasan tersebut terlebih dahulu.`
+          ? `Belum ada ${SALES_POSITION_LABELS[expectedSupervisorPosition]} aktif dengan slot bawahan tersedia. Tambahkan atau perbarui atasan tersebut terlebih dahulu.`
           : "Lengkapi semua field wajib dan periksa kembali format datanya.",
       );
       setClientErrorDismissed(false);
@@ -562,7 +578,10 @@ export function SalesMemberForm({
           aria-invalid={Boolean(fieldErrors.position)}
           disabled={isEditing}
           id={`${formId}-position`}
-          onChange={(event) => setPosition(event.currentTarget.value as SalesPosition)}
+          onChange={(event) => {
+            setPosition(event.currentTarget.value as SalesPosition);
+            setSupervisorMemberId("");
+          }}
           value={position}
           name="position"
           required
@@ -600,38 +619,62 @@ export function SalesMemberForm({
         )}
       </div>
       <div className="zas-sales-field">
-        <FormFieldLabel htmlFor={`${formId}-supervisor`} required={position !== "director"} showRequiredIndicator={isEditing}>
+        <FormFieldLabel htmlFor={`${formId}-supervisor`} required={supervisorRequired} showRequiredIndicator={isEditing}>
           Atasan langsung
         </FormFieldLabel>
-        {position === "director" ? (
+        {expectedSupervisorPosition === null ? (
           <>
             <input id={`${formId}-supervisor`} name="supervisorMemberId" type="hidden" value="" />
-            <p className="zas-sales-form-note">Direktur Pemasaran adalah puncak struktur event.</p>
+            <p className="zas-sales-form-note">
+              {position === "marketing"
+                ? "Marketing adalah jabatan independen sejajar ARM, tanpa atasan maupun bawahan."
+                : "Direktur Pemasaran adalah jabatan opsional di puncak struktur event."}
+            </p>
           </>
         ) : (
           <select
             aria-describedby={fieldErrors.supervisorMemberId ? `${formId}-supervisor-error` : undefined}
             aria-invalid={Boolean(fieldErrors.supervisorMemberId)}
-            defaultValue={values?.supervisorMemberId ?? ""}
             id={`${formId}-supervisor`}
             name="supervisorMemberId"
-            required
+            onChange={(event) => setSupervisorMemberId(event.currentTarget.value)}
+            required={supervisorRequired}
+            value={supervisorMemberId}
           >
-            <option value="" disabled>
-              Pilih atasan aktif
-            </option>
-            {supervisors
-              .filter((supervisor) => supervisor.position === requiredSupervisorPosition(position))
-              .map((supervisor) => (
-                <option key={supervisor.id} value={supervisor.id}>
-                  {supervisor.fullName} · {SALES_POSITION_LABELS[supervisor.position]}
+            {supervisorRequired ? (
+              <option value="" disabled>
+                Pilih atasan aktif ({SALES_POSITION_LABELS[expectedSupervisorPosition]})
+              </option>
+            ) : (
+              <option value="">
+                Tanpa atasan (Opsional — langsung di bawah Admin)
+              </option>
+            )}
+            {eligibleSupervisors.map((supervisor) => {
+              const activeReports = supervisor.activeDirectReports ?? 0;
+              const isAtCapacity =
+                maxDirectReports !== null &&
+                activeReports >= maxDirectReports &&
+                supervisor.id !== values?.supervisorMemberId;
+              const capacityLabel = maxDirectReports !== null
+                ? ` (${activeReports}/${maxDirectReports}${isAtCapacity ? " — Penuh" : ""})`
+                : "";
+              return (
+                <option disabled={isAtCapacity} key={supervisor.id} value={supervisor.id}>
+                  {supervisor.fullName} · {SALES_POSITION_LABELS[supervisor.position]}{capacityLabel}
                 </option>
-              ))}
+              );
+            })}
           </select>
         )}
-        {expectedSupervisorPosition && !hasEligibleSupervisor && (
+        {position === "arm" && eligibleSupervisors.length === 0 && (
           <p className="zas-sales-form-note">
-              Belum ada {SALES_POSITION_LABELS[expectedSupervisorPosition]} aktif. Tambahkan atasan tersebut terlebih dahulu.
+            Direktur Pemasaran bersifat opsional. ARM dapat didaftarkan langsung tanpa atasan.
+          </p>
+        )}
+        {supervisorRequired && expectedSupervisorPosition && !hasEligibleSupervisor && (
+          <p className="zas-sales-form-note">
+            Belum ada {SALES_POSITION_LABELS[expectedSupervisorPosition]} aktif yang memiliki slot bawahan tersedia. Tambahkan atau perbarui atasan tersebut terlebih dahulu.
           </p>
         )}
         {fieldErrors.supervisorMemberId && (

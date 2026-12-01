@@ -108,6 +108,7 @@ enum NotificationStatus {
 enum SalesMemberPosition {
   director
   arm
+  marketing
   branch_manager
   sales
 

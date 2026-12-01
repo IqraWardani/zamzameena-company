@@ -39,3 +39,14 @@ no tables and does not change `SalesMember` relations, referral codes, or existi
 member identities. The existing unique index on `sales_persons.member_code` remains
 the final duplicate guard. Take and verify a database backup before applying this
 migration outside a disposable local development database.
+
+`20261202_0007_sales_marketing_and_optional_director_hierarchy` is additive. It adds
+the `'marketing'` value to `sales_member_position`, creates `sales_member_code_mkt_seq`
+for `MKT-###` member codes, updates `allocate_sales_referral_code` to allocate
+`MKT-<EVENT_CODE>-###` referral codes, and updates `enforce_sales_member_hierarchy()`
+so `director` is optional for `arm`, `marketing` is independent (max 5 active per
+event, no supervisor and cannot supervise other roles), `branch_manager` requires an
+active `arm` (max 5 per ARM), and `sales` requires an active `branch_manager` (max 2
+per Kepala Cabang). Existing tables, member IDs, referral codes, and registrations are
+preserved untouched. Take and verify a database backup before applying outside a
+disposable local development database.

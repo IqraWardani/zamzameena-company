@@ -1,4 +1,9 @@
 import type { SalesPosition } from "@/lib/sales/labels";
+import {
+  getAllowedSupervisorPosition,
+  isSalesPosition,
+  isSupervisorRequired,
+} from "@/lib/sales/hierarchy";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -39,7 +44,7 @@ export function validateSalesMember(
   const quotaAmount = value(formData, "quotaAmount");
   const errors: Record<string, string> = {};
 
-  if (!["director", "arm", "branch_manager", "sales"].includes(position)) {
+  if (!isSalesPosition(position)) {
     errors.position = "Pilih jabatan yang tersedia.";
   }
   if (!personId) {
@@ -66,13 +71,16 @@ export function validateSalesMember(
   if (!region || region.length > 160) {
     errors.region = "Wilayah wajib diisi dan maksimal 160 karakter.";
   }
-  if (
-    position === "director" && supervisorMemberId ||
-    position !== "director" && !supervisorMemberId
-  ) {
-    errors.supervisorMemberId = position === "director"
-      ? "Direktur Pemasaran tidak memiliki atasan pada struktur penjualan."
-      : "Pilih atasan langsung sesuai hierarki.";
+  if (isSalesPosition(position)) {
+    const allowedSupervisor = getAllowedSupervisorPosition(position);
+    const supervisorRequired = isSupervisorRequired(position);
+    if (allowedSupervisor === null && supervisorMemberId) {
+      errors.supervisorMemberId = position === "marketing"
+        ? "Marketing adalah jabatan independen dan tidak memiliki atasan pada struktur penjualan."
+        : "Direktur Pemasaran tidak memiliki atasan pada struktur penjualan.";
+    } else if (supervisorRequired && !supervisorMemberId) {
+      errors.supervisorMemberId = "Pilih atasan langsung sesuai hierarki.";
+    }
   }
   if (supervisorMemberId && !UUID_PATTERN.test(supervisorMemberId)) {
     errors.supervisorMemberId = "Pilih atasan langsung yang valid.";
