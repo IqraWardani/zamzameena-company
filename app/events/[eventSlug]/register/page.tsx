@@ -120,7 +120,7 @@ export default async function PublicEventRegistrationPage({
           </p>
         ) : tickets.length === 0 ? (
           <p className="zas-registration-unavailable" role="status">
-            No tickets are currently available for this event.
+            No participant passes are currently available for this event.
           </p>
         ) : (
           <PublicRegistrationForm

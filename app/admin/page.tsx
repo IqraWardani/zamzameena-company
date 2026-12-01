@@ -40,61 +40,61 @@ export default async function AdminDashboard() {
   const [recentEvents, recentRegistrations, pendingVerificationCount] =
     canReadEvents && eventIds.length > 0
       ? await Promise.all([
-          prisma.event.findMany({
-            where: { id: { in: eventIds } },
+        prisma.event.findMany({
+          where: { id: { in: eventIds } },
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            startsAt: true,
+            timezone: true,
+          },
+          orderBy: [{ createdAt: "desc" }, { name: "asc" }],
+          take: 5,
+        }),
+        canReviewPayments
+          ? prisma.registration.findMany({
+            where: { eventId: { in: eventIds } },
             select: {
               id: true,
-              name: true,
-              status: true,
-              startsAt: true,
-              timezone: true,
-            },
-            orderBy: [{ createdAt: "desc" }, { name: "asc" }],
-            take: 5,
-          }),
-          canReviewPayments
-            ? prisma.registration.findMany({
-                where: { eventId: { in: eventIds } },
+              registeredAt: true,
+              participantProfile: { select: { fullName: true } },
+              ticketType: { select: { name: true, priceAmount: true } },
+              invoices: {
                 select: {
-                  id: true,
-                  registeredAt: true,
-                  participantProfile: { select: { fullName: true } },
-                  ticketType: { select: { name: true, priceAmount: true } },
-                  invoices: {
-                    select: {
-                      invoiceNumber: true,
-                      status: true,
-                      issuedAt: true,
-                      payments: {
-                        select: { status: true, submittedAt: true },
-                        orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
-                        take: 1,
-                      },
-                    },
-                    orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
+                  invoiceNumber: true,
+                  status: true,
+                  issuedAt: true,
+                  payments: {
+                    select: { status: true, submittedAt: true },
+                    orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
                     take: 1,
                   },
                 },
-                orderBy: [{ registeredAt: "desc" }, { id: "desc" }],
-                take: 8,
-              })
-            : Promise.resolve([]),
-          canReviewPayments
-            ? prisma.payment.count({
-                where: {
-                  status: "submitted",
-                  invoice: { registration: { eventId: { in: eventIds } } },
-                },
-              })
-            : Promise.resolve(null),
-        ])
+                orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
+                take: 1,
+              },
+            },
+            orderBy: [{ registeredAt: "desc" }, { id: "desc" }],
+            take: 8,
+          })
+          : Promise.resolve([]),
+        canReviewPayments
+          ? prisma.payment.count({
+            where: {
+              status: "submitted",
+              invoice: { registration: { eventId: { in: eventIds } } },
+            },
+          })
+          : Promise.resolve(null),
+      ])
       : [[], [], null] as const;
   const exportEvents = canReviewPayments && eventIds.length > 0
     ? await prisma.event.findMany({
-        where: { id: { in: eventIds } },
-        select: { id: true, name: true },
-        orderBy: [{ startsAt: "desc" }, { name: "asc" }],
-      })
+      where: { id: { in: eventIds } },
+      select: { id: true, name: true },
+      orderBy: [{ startsAt: "desc" }, { name: "asc" }],
+    })
     : [];
 
   return (
@@ -150,7 +150,7 @@ export default async function AdminDashboard() {
                 <tr>
                   <th scope="col">Peserta</th>
                   <th scope="col">Nomor Invoice</th>
-                  <th scope="col">Jenis Tiket</th>
+                  <th scope="col">Commitment Fee</th>
                   <th scope="col">Tanggal Registrasi</th>
                   <th scope="col">Status Pembayaran</th>
                 </tr>

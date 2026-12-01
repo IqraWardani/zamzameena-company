@@ -41,7 +41,7 @@ function positionLabel(position: string): string {
     case "arm": return "ARM";
     case "branch_manager": return "Kepala Cabang";
     case "sales": return "Sales";
-    default: return "Anggota penjualan";
+    default: return "Anggota tim referral";
   }
 }
 
@@ -131,7 +131,7 @@ export function ReferralLinkSearch({
       ? referralUrl(selected)
       : "";
   const shareText = selected
-    ? `Halo! Saya ingin mengajak Anda bergabung di ${eventName}.\n\nSilakan lakukan pemesanan tiket melalui link referral saya berikut:\n\n${selectedReferralUrl}`
+    ? `Halo! Saya ingin mengajak Anda bergabung di ${eventName}.\n\nSilakan lakukan pendaftaran melalui link referral saya berikut:\n\n${selectedReferralUrl}`
     : "";
   const whatsappUrl = selected
     ? `https://wa.me/?text=${encodeURIComponent(shareText)}`
@@ -139,7 +139,7 @@ export function ReferralLinkSearch({
 
   return (
     <div className="zas-referral-search">
-      <label htmlFor="referral-seller-search">Cari nama penjual</label>
+      <label htmlFor="referral-seller-search">Cari nama PIC / Tim Referral</label>
       <input
         autoComplete="off"
         id="referral-seller-search"
@@ -184,7 +184,7 @@ export function ReferralLinkSearch({
           ))}
         </ul>
       )}
-      {searching && <p className="zas-referral-help" role="status">Mencari penjual...</p>}
+      {searching && <p className="zas-referral-help" role="status">Mencari PIC / Tim Referral...</p>}
       {searchError && <p className="zas-referral-status" role="alert">{searchError}</p>}
       {query.trim().length >= 2 &&
         hasSearched &&
@@ -196,7 +196,7 @@ export function ReferralLinkSearch({
       )}
       {selected && (
         <section className="zas-referral-result" aria-live="polite">
-          <p>Penjual terpilih</p>
+          <p>PIC / Tim Referral terpilih</p>
           <h2>{selected.fullName}</h2>
           <p>
             {positionLabel(selected.position)}
@@ -241,7 +241,7 @@ export function ReferralLinkSearch({
             </>
           ) : (
             <p className="zas-referral-help">
-              Tiket belum tersedia, jadi link referral untuk halaman order belum dapat dibuat.
+              Akses peserta belum tersedia, jadi link referral untuk halaman registrasi belum dapat dibuat.
             </p>
           )}
         </section>

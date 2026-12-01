@@ -14,8 +14,8 @@ export async function generateMetadata({
   const { slug } = await params;
   const event = await getPublishedEventBySlug(slug);
   return {
-    title: event ? `Link Penjualan | ${event.name}` : "Event tidak ditemukan",
-    description: "Cari penjual aktif dan bagikan link referral khusus event.",
+    title: event ? `Link Referral | ${event.name}` : "Event tidak ditemukan",
+    description: "Cari PIC / Tim Referral aktif dan bagikan link referral khusus event.",
   };
 }
 
@@ -31,10 +31,10 @@ export default async function EventSalesLinkPage({ params }: ReferralLinkPagePro
           Kembali ke event
         </Link>
         <header>
-          <p className="zas-referral-eyebrow">LINK PENJUALAN EVENT</p>
+          <p className="zas-referral-eyebrow">LINK REFERRAL EVENT</p>
           <h1>Bagikan undangan Anda</h1>
           <p>
-            Cari penjual aktif untuk menampilkan link referral yang terhubung ke {event.name}.
+            Cari PIC / Tim Referral aktif untuk menampilkan link referral yang terhubung ke {event.name}.
           </p>
         </header>
         <section className="zas-referral-card" aria-label="Pencarian link referral">

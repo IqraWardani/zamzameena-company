@@ -13,7 +13,7 @@ export async function generateMetadata({ params }: EventTicketPageProps): Promis
   const { slug } = await params;
   const event = await getPublishedEventBySlug(slug);
   if (!event) return { title: "Event tidak ditemukan" };
-  return { title: `Tiket | ${event.name}` };
+  return { title: `Akses Peserta | ${event.name}` };
 }
 
 export default async function PublicEventTicketRoute({ params }: EventTicketPageProps) {

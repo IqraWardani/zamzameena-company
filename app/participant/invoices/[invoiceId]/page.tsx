@@ -58,7 +58,7 @@ export default async function ParticipantInvoicePage({
           <div><dt>Issued</dt><dd>{invoice.issuedAt.toLocaleDateString("id-ID", { dateStyle: "long" })}</dd></div>
           <div><dt>Participant</dt><dd>{invoice.registration.participantProfile.fullName}</dd></div>
           <div><dt>Registration</dt><dd>{invoice.registration.registrationNumber}</dd></div>
-          <div><dt>Ticket</dt><dd>{invoice.registration.ticketType.name}</dd></div>
+          <div><dt>Pass</dt><dd>{invoice.registration.ticketType.name}</dd></div>
           <div><dt>Status</dt><dd>{invoice.status.replaceAll("_", " ")}</dd></div>
           <div><dt>Amount due</dt><dd>{invoice.amountDue.toFixed(2)} {invoice.currency.trim()}</dd></div>
         </dl>

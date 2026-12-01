@@ -112,7 +112,7 @@ function EventSummaryCard({ event }: { event: PublicEvent }) {
           <dd>{registrationStatusLabel(event.registrationStatus)}</dd>
         </div>
         <div>
-          <dt>Harga tiket</dt>
+          <dt>Commitment Fee</dt>
           <dd>{lowestTicket ? `Mulai ${formatTicketPrice(lowestTicket)}` : "Belum tersedia"}</dd>
         </div>
         {event.venueName && (
@@ -122,12 +122,12 @@ function EventSummaryCard({ event }: { event: PublicEvent }) {
           </div>
         )}
       </dl>
-      <EventButton href={getPublicEventPath(event.slug, "ticket")}>Lihat Tiket</EventButton>
+      <EventButton href={getPublicEventPath(event.slug, "ticket")}>Registrasi</EventButton>
       <Link
         className="zas-event-referral-link"
         href={`/event/${encodeURIComponent(event.slug)}/link-penjualan`}
       >
-        Cari Penjual
+        Cari PIC / Tim Referral
       </Link>
     </aside>
   );
@@ -238,7 +238,7 @@ export function EventDetailPage({ event }: { event: PublicEvent }) {
                 </div>
               )}
             </dl>
-            <EventButton href={getPublicEventPath(event.slug, "ticket")}>Lihat Tiket</EventButton>
+            <EventButton href={getPublicEventPath(event.slug, "ticket")}>Registrasi</EventButton>
           </div>
           <EventVisual
             keyVisualUrl={event.keyVisualUrl}
@@ -271,18 +271,18 @@ export function EventTicketPage({ event }: { event: PublicEvent }) {
   return (
     <main className="zas-event-page" id="main-content" lang="id">
       <div className="zas-event-shell">
-        <EventBreadcrumbs current="Tiket" />
+        <EventBreadcrumbs current="Akses Peserta" />
         <header className="zas-event-subpage-hero">
-          <p className="zas-event-eyebrow">TIKET &amp; AKSES</p>
-          <h1>Informasi Tiket</h1>
+          <p className="zas-event-eyebrow">AKSES PESERTA &amp; PASS</p>
+          <h1>Informasi Akses Peserta</h1>
           <p>{event.name}{event.description ? ` · ${event.description}` : ""}</p>
         </header>
 
         <section aria-labelledby="ticket-options-title" className="zas-event-ticket-section">
           <div className="zas-event-section-heading">
             <div>
-              <p className="zas-event-eyebrow">PILIHAN TIKET</p>
-              <h2 id="ticket-options-title">Tiket event</h2>
+              <p className="zas-event-eyebrow">PILIHAN PAKET</p>
+              <h2 id="ticket-options-title">Akses peserta event</h2>
             </div>
             <p>Pembayaran diverifikasi secara manual oleh tim.</p>
           </div>
@@ -323,7 +323,7 @@ export function EventTicketPage({ event }: { event: PublicEvent }) {
                       <EventButton
                         href={getPublicEventPath(event.slug, "order", ticket.code)}
                       >
-                        Pilih Tiket
+                        Pilih Paket Akses
                       </EventButton>
                     </div>
                   </div>
@@ -332,9 +332,9 @@ export function EventTicketPage({ event }: { event: PublicEvent }) {
             </div>
           ) : (
             <div className="zas-event-empty-state">
-              <p className="zas-event-eyebrow">TIKET</p>
-              <h2>Belum ada tiket yang tersedia</h2>
-              <p>Informasi tiket akan ditampilkan setelah tersedia.</p>
+              <p className="zas-event-eyebrow">AKSES PESERTA</p>
+              <h2>Belum ada akses peserta yang tersedia</h2>
+              <p>Informasi akses peserta akan ditampilkan setelah tersedia.</p>
             </div>
           )}
         </section>
@@ -361,10 +361,10 @@ export function EventOrderPage({
   return (
     <main className="zas-event-page" id="main-content" lang="id">
       <div className="zas-event-shell">
-        <EventBreadcrumbs current="Order" />
+        <EventBreadcrumbs current="Registrasi" />
         <header className="zas-event-subpage-hero">
-          <p className="zas-event-eyebrow">PEMESANAN TIKET</p>
-          <h1>Order Tiket</h1>
+          <p className="zas-event-eyebrow">PENDAFTARAN PESERTA</p>
+          <h1>Registrasi</h1>
           <p>{event.name}</p>
         </header>
         {selectedTicket ? (
@@ -377,10 +377,10 @@ export function EventOrderPage({
           />
         ) : (
           <section className="zas-event-empty-state">
-            <p className="zas-event-eyebrow">TIKET TIDAK TERSEDIA</p>
-            <h2>Pilih tiket yang tersedia</h2>
-            <p>Tiket ini tidak tersedia untuk pemesanan saat ini.</p>
-            <EventButton href={getPublicEventPath(event.slug, "ticket")}>Lihat Tiket</EventButton>
+            <p className="zas-event-eyebrow">AKSES TIDAK TERSEDIA</p>
+            <h2>Pilih paket akses yang tersedia</h2>
+            <p>Paket akses ini tidak tersedia untuk pendaftaran saat ini.</p>
+            <EventButton href={getPublicEventPath(event.slug, "ticket")}>Lihat Detail &amp; Akses</EventButton>
           </section>
         )}
       </div>

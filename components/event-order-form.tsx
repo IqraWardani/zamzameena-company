@@ -89,7 +89,7 @@ function formatPrice(amount: string, currency: string): string {
 }
 
 function formatInvoiceDate(value: string | undefined): string {
-  if (!value) return "Diterbitkan setelah order berhasil";
+  if (!value) return "Diterbitkan setelah registrasi berhasil";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Tanggal tidak tersedia";
   return new Intl.DateTimeFormat("id-ID", {
@@ -253,7 +253,7 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
     event.preventDefault();
     if (submissionInProgress.current) return;
     if (referralMethod === "seller" && !selectedSeller) {
-      setReferralError("Pilih nama penjual aktif yang mereferensikan Anda.");
+      setReferralError("Pilih nama PIC / Tim Referral aktif yang mereferensikan Anda.");
       return;
     }
     if (referralMethod === "code" && (!validatedReferral || validatedReferral.referralCode.toUpperCase() !== referralCode.trim().toUpperCase())) {
@@ -267,7 +267,7 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
       setState(result);
     } catch {
       setState({
-        error: "Koneksi terputus sebelum order terkonfirmasi. Data Anda tetap tersedia; periksa koneksi lalu coba kembali.",
+        error: "Koneksi terputus sebelum registrasi terkonfirmasi. Data Anda tetap tersedia; periksa koneksi lalu coba kembali.",
       });
     } finally {
       submissionInProgress.current = false;
@@ -280,7 +280,7 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
       <div className="zas-event-order-participant-column">
         <section aria-labelledby="order-form-heading" className="zas-event-order-form-card">
           <p className="zas-event-eyebrow">DATA PESERTA</p>
-          <h2 id="order-form-heading">{state.registrationNumber ? "Order berhasil dibuat" : "Lengkapi informasi"}</h2>
+          <h2 id="order-form-heading">{state.registrationNumber ? "Registrasi berhasil dibuat" : "Lengkapi informasi"}</h2>
           {state.registrationNumber ? (
             <div className="zas-event-order-success" role="status" aria-live="polite">
               <p>Nomor registrasi</p>
@@ -299,7 +299,7 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                     )}
                     <a
                       className="zas-event-order-whatsapp"
-                      href={`${contactInfo.socials.whatsapp}?text=${encodeURIComponent(`Halo Admin ZAS, saya ${values.fullName}. Saya sudah melakukan pemesanan ${ticket.name} untuk ${eventName}. Nomor invoice ${state.invoiceNumber}. Saya akan mengirim bukti transfer melalui WhatsApp ini untuk verifikasi manual.`)}`}
+                      href={`${contactInfo.socials.whatsapp}?text=${encodeURIComponent(`Halo Admin ZAS, saya ${values.fullName}. Saya sudah melakukan pendaftaran ${ticket.name} untuk ${eventName}. Nomor invoice ${state.invoiceNumber}. Saya akan mengirim bukti transfer melalui WhatsApp ini untuk verifikasi manual.`)}`}
                       rel="noreferrer"
                       target="_blank"
                     >
@@ -308,12 +308,12 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                   </div>
                 </>
               )}
-              {!state.invoiceNumber && <p>Tiket gratis dikonfirmasi tanpa invoice atau pembayaran.</p>}
+              {!state.invoiceNumber && <p>Undangan khusus dikonfirmasi tanpa invoice atau pembayaran.</p>}
               <p>Status pembayaran hanya dapat berubah menjadi PAID setelah verifikasi manual oleh admin.</p>
             </div>
           ) : (
             <>
-              <p className="zas-event-order-disclaimer">Invoice bernomor unik dibuat oleh server setelah order berhasil. Nomor invoice tidak dapat dipilih atau diubah oleh peserta.</p>
+              <p className="zas-event-order-disclaimer">Invoice bernomor unik dibuat oleh server setelah registrasi berhasil. Nomor invoice tidak dapat dipilih atau diubah oleh peserta.</p>
               <form className="zas-event-order-form" onSubmit={handleSubmit}>
                 {state.error && (
                   <p className="zas-event-form-error" role="alert">
@@ -354,11 +354,11 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                 <section aria-labelledby="event-order-referral-heading" className="zas-event-referral-section">
                   <div className="zas-event-referral-heading">
                     <h3 id="event-order-referral-heading">Informasi Referral</h3>
-                    <p>Pilih salah satu cara untuk mengidentifikasi penjual yang mereferensikan Anda.</p>
+                    <p>Pilih salah satu cara untuk mengidentifikasi PIC / Tim Referral yang mereferensikan Anda.</p>
                   </div>
                   <div aria-label="Metode referral" className="zas-event-referral-methods">
                     <button aria-pressed={referralMethod === "seller"} className={referralMethod === "seller" ? "is-selected" : ""} onClick={() => changeReferralMethod("seller")} type="button">
-                      Pilih Nama Penjual
+                      Pilih Nama PIC / Tim Referral
                     </button>
                     <button aria-pressed={referralMethod === "code"} className={referralMethod === "code" ? "is-selected" : ""} onClick={() => changeReferralMethod("code")} type="button">
                       Gunakan Kode Referral
@@ -366,8 +366,8 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                   </div>
                   {referralMethod === "seller" ? (
                     <div className="zas-event-referral-panel">
-                      <label htmlFor="event-order-seller-search">Cari nama penjual</label>
-                      <input autoComplete="off" id="event-order-seller-search" maxLength={80} onChange={(event) => void searchSellers(event.currentTarget.value)} placeholder="Ketik minimal 2 karakter nama penjual" value={sellerQuery} />
+                      <label htmlFor="event-order-seller-search">Cari nama PIC / Tim Referral</label>
+                      <input autoComplete="off" id="event-order-seller-search" maxLength={80} onChange={(event) => void searchSellers(event.currentTarget.value)} placeholder="Ketik minimal 2 karakter nama PIC / Tim Referral" value={sellerQuery} />
                       {sellerSearchPending && (
                         <p className="zas-event-referral-feedback" role="status">
                           Mencari anggota aktif...
@@ -445,7 +445,7 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                       {referralError}
                     </p>
                   )}
-                  <p className="zas-event-referral-note">Referral diperlukan untuk pemesanan saat ini. Pilih nama penjual atau gunakan satu kode referral.</p>
+                  <p className="zas-event-referral-note">Referral diperlukan untuk pendaftaran saat ini. Pilih nama PIC / Tim Referral atau gunakan satu kode referral.</p>
                 </section>
                 {referralMethod === "seller" && <input name="salesMemberId" type="hidden" value={selectedSeller?.id ?? ""} />}
                 {referralMethod === "code" && <input name="referralCode" type="hidden" value={referralCode} />}
@@ -467,13 +467,13 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                   <label htmlFor="event-order-website">Leave this field empty</label>
                   <input autoComplete="off" id="event-order-website" name="website" tabIndex={-1} />
                 </div>
-                <p className="zas-event-privacy-note">Data digunakan untuk mengelola order dan pencocokan identitas saat acara. Peserta cukup membawa KTP asli saat hadir.</p>
+                <p className="zas-event-privacy-note">Data digunakan untuk mengelola pendaftaran dan pencocokan identitas saat acara. Peserta cukup membawa KTP asli saat hadir.</p>
                 <label className="zas-event-order-consent" htmlFor="event-order-consent">
                   <input checked={agreedToPrivacy} id="event-order-consent" name="agreedToPrivacy" onChange={(event) => setAgreedToPrivacy(event.currentTarget.checked)} required type="checkbox" />
                   <span>Saya menyetujui penggunaan data untuk administrasi pendaftaran event.</span>
                 </label>
                 <button className="zas-event-button" disabled={pending} type="submit">
-                  {pending ? "Memproses order..." : "Order Tiket"}
+                  {pending ? "Memproses registrasi..." : isFree ? "Konfirmasi Kehadiran" : "Registrasi"}
                   <span aria-hidden="true">↗</span>
                 </button>
               </form>
@@ -481,7 +481,7 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
               <div className="zas-event-order-flow">
                 <p className="zas-event-eyebrow">ALUR PEMBAYARAN</p>
                 <ol>
-                  {["Order tiket dan terima invoice", "Transfer sesuai invoice", "Kirim bukti transfer via WhatsApp resmi", "Verifikasi pembayaran oleh admin", "Status PAID setelah disetujui admin", "Ambil undangan fisik saat acara"].map(
+                  {["Lakukan registrasi dan terima invoice", "Transfer sesuai invoice", "Kirim bukti transfer via WhatsApp resmi", "Verifikasi pembayaran oleh admin", "Status PAID setelah disetujui admin", "Ambil undangan fisik saat acara"].map(
                     (step) => (
                       <li key={step}>{step}</li>
                     ),
@@ -506,7 +506,7 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
         </div>
         <div className="zas-invoice-number">
           <span>Invoice Number</span>
-          <strong>{state.invoiceNumber ?? "Dibuat setelah order berhasil"}</strong>
+          <strong>{state.invoiceNumber ?? "Dibuat setelah registrasi berhasil"}</strong>
         </div>
         <dl className="zas-invoice-details">
           <div>
@@ -526,7 +526,7 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
             <dd>{state.invoicePreview?.eventName ?? eventName}</dd>
           </div>
           <div>
-            <dt>Jenis tiket</dt>
+            <dt>Pilihan paket</dt>
             <dd>{state.invoicePreview?.ticketName ?? ticket.name}</dd>
           </div>
           {state.registrationNumber && (
@@ -537,7 +537,7 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
           )}
         </dl>
         <div className="zas-invoice-amount">
-          <span>Harga tiket · 1</span>
+          <span>Commitment Fee · 1</span>
           <strong>{state.invoicePreview ? formatPrice(state.invoicePreview.amountDue, state.invoicePreview.currency) : price}</strong>
         </div>
         <div className="zas-invoice-total">
@@ -553,9 +553,9 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
             Unduh Invoice PDF <span aria-hidden="true">↓</span>
           </a>
         )}
-        {!state.invoiceId && <p className="zas-invoice-note">Pratinjau ini mengikuti data form. Invoice resmi dan nomor invoice diterbitkan oleh backend setelah order berhasil.</p>}
+        {!state.invoiceId && <p className="zas-invoice-note">Pratinjau ini mengikuti data form. Invoice resmi dan nomor invoice diterbitkan oleh backend setelah registrasi berhasil.</p>}
         <a className="zas-invoice-back-link" href={backHref}>
-          Kembali ke tiket
+          Kembali ke akses peserta
         </a>
       </aside>
     </div>

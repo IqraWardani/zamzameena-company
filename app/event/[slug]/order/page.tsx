@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: EventOrderRouteProps): Promis
   const { slug } = await params;
   const event = await getPublishedEventBySlug(slug);
   if (!event) return { title: "Event tidak ditemukan" };
-  return { title: `Order Tiket | ${event.name}` };
+  return { title: `Registrasi | ${event.name}` };
 }
 
 export default async function PublicEventOrderRoute({

@@ -125,7 +125,7 @@ export default async function ParticipantPortalPage() {
                     <dt>Event date</dt>
                     <dd>{registration.event.startsAt.toLocaleString("en", { timeZone: registration.event.timezone })}</dd>
                   </div>
-                  <div><dt>Ticket</dt><dd>{registration.ticketType.name}</dd></div>
+                  <div><dt>Pass</dt><dd>{registration.ticketType.name}</dd></div>
                   <div>
                     <dt>Registration status</dt>
                     <dd><span className="zas-payment-status">{registration.status.replaceAll("_", " ")}</span></dd>
@@ -147,7 +147,7 @@ export default async function ParticipantPortalPage() {
                   )}
                   {payment && <div><dt>Payment review</dt><dd>{payment.status}</dd></div>}
                   {registration.tickets[0] && (
-                    <div><dt>Active ticket</dt><dd>{registration.tickets[0].ticketCode}</dd></div>
+                    <div><dt>Active pass</dt><dd>{registration.tickets[0].ticketCode}</dd></div>
                   )}
                 </dl>
                 {invoice && (
@@ -176,8 +176,8 @@ export default async function ParticipantPortalPage() {
                 {registration.status === "confirmed" ? (
                   <p className="zas-payment-message" role="status">
                     {registration.ticketType.priceAmount.isZero() && !invoice
-                      ? "Registration confirmed. Your complimentary ticket is issued."
-                      : "Payment approved. Your ticket is issued."}
+                      ? "Registration confirmed. Your special invitation pass is issued."
+                      : "Payment approved. Your pass is issued."}
                   </p>
                 ) : canSubmitProof && amountDue.isZero() ? (
                   <p className="zas-registration-unavailable" role="status">
@@ -187,7 +187,7 @@ export default async function ParticipantPortalPage() {
                   <PaymentProofForm registrationId={registration.id} />
                 ) : (
                   <p className="zas-registration-privacy" role="status">
-                    Your payment is being reviewed. No ticket is issued until an administrator approves the payment.
+                    Your payment is being reviewed. No pass is issued until an administrator approves the payment.
                   </p>
                 )}
               </section>

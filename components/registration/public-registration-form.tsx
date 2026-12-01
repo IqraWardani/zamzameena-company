@@ -86,7 +86,7 @@ export function PublicRegistrationForm({
           setSellerResults([]);
         }
       } catch {
-        if (!controller.signal.aborted) setReferralMessage("Pencarian penjual belum dapat dilakukan. Coba lagi.");
+        if (!controller.signal.aborted) setReferralMessage("Pencarian PIC / Tim Referral belum dapat dilakukan. Coba lagi.");
       } finally {
         if (!controller.signal.aborted) setSearchingSellers(false);
       }
@@ -143,7 +143,7 @@ export function PublicRegistrationForm({
       onSubmit={(event) => {
         if (!selectedSeller || !sellerMemberId) {
           event.preventDefault();
-          setReferralMessage("Pilih penjual aktif sebelum melanjutkan.");
+          setReferralMessage("Pilih PIC / Tim Referral aktif sebelum melanjutkan.");
         }
       }}
       aria-describedby={
@@ -190,10 +190,10 @@ export function PublicRegistrationForm({
       </fieldset>
 
       <fieldset>
-        <legend>Choose a ticket</legend>
-        <FormFieldLabel htmlFor="ticket-type" required>Ticket type</FormFieldLabel>
+        <legend>Choose a pass</legend>
+        <FormFieldLabel htmlFor="ticket-type" required>Participant category</FormFieldLabel>
         <select id="ticket-type" name="ticketTypeId" required defaultValue="">
-          <option value="" disabled>Select an available ticket</option>
+          <option value="" disabled>Select an available pass</option>
           {tickets.map((ticket) => (
             <option key={ticket.id} value={ticket.id}>
               {ticket.name} — {ticket.price} {ticket.currency}
@@ -211,7 +211,7 @@ export function PublicRegistrationForm({
 
       <fieldset>
         <legend>Referral</legend>
-        <p>Wajib memilih penjual melalui kode referral atau pencarian nama.</p>
+        <p>Wajib memilih PIC / Tim Referral melalui kode referral atau pencarian nama.</p>
         <div className="zas-registration-referral-methods">
           <label>
             <input
@@ -247,13 +247,13 @@ export function PublicRegistrationForm({
               type="radio"
               value="name"
             />
-            Cari nama penjual
+            Cari nama PIC / Tim Referral
           </label>
         </div>
         <input name="salesMemberId" type="hidden" value={sellerMemberId} />
         {referralMethod === "code" ? (
           <>
-            <FormFieldLabel htmlFor="seller-referral-code" required>Kode Referral Penjual</FormFieldLabel>
+            <FormFieldLabel htmlFor="seller-referral-code" required>Kode Referral PIC / Tim Referral</FormFieldLabel>
             <input
               autoComplete="off"
               id="seller-referral-code"
@@ -311,12 +311,12 @@ export function PublicRegistrationForm({
                     setSellerMemberId(seller.id);
                     setSelectedSeller(seller);
                     setReferralMessage(
-                      `Penjual terpilih: ${seller.fullName} (${sellerPositionLabel(seller.position)}).`,
+                      `PIC / Tim Referral terpilih: ${seller.fullName} (${sellerPositionLabel(seller.position)}).`,
                     );
                   } else {
                     setSellerMemberId("");
                     setSelectedSeller(null);
-                    setReferralMessage("Kode referral tidak ditemukan atau penjual sudah tidak aktif.");
+                    setReferralMessage("Kode referral tidak ditemukan atau PIC / Tim Referral sudah tidak aktif.");
                   }
                 } catch {
                   if (referralCodeRef.current === code) {
@@ -328,7 +328,7 @@ export function PublicRegistrationForm({
           </>
         ) : (
           <>
-            <FormFieldLabel htmlFor="seller-name-search" required>Nama atau kode referral penjual</FormFieldLabel>
+            <FormFieldLabel htmlFor="seller-name-search" required>Nama atau kode referral PIC / Tim Referral</FormFieldLabel>
             <input
               autoComplete="off"
               id="seller-name-search"
@@ -366,7 +366,7 @@ export function PublicRegistrationForm({
                 ))}
               </ul>
             )}
-            {searchingSellers && <p className="zas-registration-ticket-note" role="status">Mencari penjual...</p>}
+            {searchingSellers && <p className="zas-registration-ticket-note" role="status">Mencari PIC / Tim Referral...</p>}
             {!searchingSellers && sellerSearch.trim().length >= 2 && !sellerResults.length && !selectedSeller && (
               <p className="zas-registration-ticket-note">Tidak ada anggota aktif yang cocok.</p>
             )}
@@ -374,7 +374,7 @@ export function PublicRegistrationForm({
         )}
         {selectedSeller && (
           <p className="zas-registration-ticket-note" role="status">
-            Penjual terpilih: {selectedSeller.fullName} · {sellerPositionLabel(selectedSeller.position)} · {selectedSeller.referralCode}
+            PIC / Tim Referral terpilih: {selectedSeller.fullName} · {sellerPositionLabel(selectedSeller.position)} · {selectedSeller.referralCode}
           </p>
         )}
         {referralMessage && (
