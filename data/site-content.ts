@@ -33,7 +33,16 @@ export const siteNavigation: SiteNavigationItem[] = [
   },
   { label: "Marketing", href: "/marketing" },
   { label: "Career", href: "/career" },
-  { label: "Event", href: "/event" },
+  {
+    label: "Event",
+    children: [
+      { label: "Event & Program", href: "/event" },
+      {
+        label: "Synergy Preneur Summit 2027",
+        href: "/event/synergy-preneur-summit-2027",
+      },
+    ],
+  },
   { label: "Contact", href: "/contact" },
 ];
 

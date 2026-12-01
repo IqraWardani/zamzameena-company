@@ -16,17 +16,6 @@ function menuId(label: string) {
 
 export function SiteNavbar() {
   const pathname = usePathname();
-  const synergySummitPath = "/event/synergy-preneur-summit-2027";
-  const synergyReferralPath = `${synergySummitPath}/link-penjualan`;
-  const synergyEventChildren = [
-    { label: "Halaman Event", href: synergySummitPath },
-    { label: "Link Referral", href: synergyReferralPath },
-  ];
-  const isSynergySummitRoute = Boolean(
-    pathname &&
-      (pathname === synergySummitPath ||
-        pathname.startsWith(`${synergySummitPath}/`)),
-  );
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
@@ -127,8 +116,7 @@ export function SiteNavbar() {
 
         <nav className="zas-desktop-nav" aria-label="Main navigation">
           {siteNavigation.map((item) => {
-            const isSynergyEventItem = isSynergySummitRoute && item.label === "Event";
-            if (!item.children && !isSynergyEventItem) {
+            if (!item.children) {
               return (
                 <Link
                   key={item.label}
@@ -142,12 +130,9 @@ export function SiteNavbar() {
 
             const expanded = openDropdown === item.label;
             const id = menuId(item.label);
-            const children = isSynergyEventItem
-              ? synergyEventChildren
-              : item.children ?? [];
-            const isCurrent = isSynergyEventItem
-              ? pathname !== synergyReferralPath
-              : children.some((child) => isActivePath(pathname, child.href));
+            const isCurrent = item.children.some((child) =>
+              isActivePath(pathname, child.href),
+            );
 
             return (
               <div
@@ -182,7 +167,7 @@ export function SiteNavbar() {
                   id={id}
                   onMouseEnter={() => handleDropdownEnter(item.label)}
                 >
-                  {children.map((child) => (
+                  {item.children.map((child) => (
                     <Link
                       aria-current={pathname === child.href.split("?")[0] ? "page" : undefined}
                       href={child.href}
@@ -232,8 +217,7 @@ export function SiteNavbar() {
         inert={!menuOpen}
       >
         {siteNavigation.map((item) => {
-          const isSynergyEventItem = isSynergySummitRoute && item.label === "Event";
-          if (!item.children && !isSynergyEventItem) {
+          if (!item.children) {
             return (
               <Link
                 key={item.label}
@@ -249,12 +233,9 @@ export function SiteNavbar() {
 
           const expanded = openDropdown === item.label;
           const id = `${menuId(item.label)}-mobile`;
-          const children = isSynergyEventItem
-            ? synergyEventChildren
-            : item.children ?? [];
-          const isCurrent = isSynergyEventItem
-            ? pathname !== synergyReferralPath
-            : children.some((child) => isActivePath(pathname, child.href));
+          const isCurrent = item.children.some((child) =>
+            isActivePath(pathname, child.href),
+          );
 
           return (
             <div className="zas-mobile-nav-group" key={item.label}>
@@ -272,7 +253,7 @@ export function SiteNavbar() {
                 <span aria-hidden="true">{expanded ? "−" : "+"}</span>
               </button>
               <div className="zas-mobile-submenu" hidden={!expanded} id={id}>
-                {children.map((child) => (
+                {item.children.map((child) => (
                   <Link
                     aria-current={pathname === child.href.split("?")[0] ? "page" : undefined}
                     href={child.href}
