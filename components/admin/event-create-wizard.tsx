@@ -289,49 +289,59 @@ export function EventWizard({
         <button onClick={continueToSchedule} type="button">Lanjut ke Waktu &amp; Lokasi</button>
       </fieldset>
 
-      <fieldset className="zas-admin-wizard-panel" disabled={step !== 2} hidden={step !== 2}>
+      <fieldset className="zas-admin-wizard-panel zas-admin-wizard-schedule" disabled={step !== 2} hidden={step !== 2}>
         <legend>Langkah 2 — Waktu dan Lokasi</legend>
-        <label htmlFor="event-starts-local">Tanggal dan jam mulai</label>
-        <input
-          {...fieldA11yProps("event-starts-local", formError || state.fieldErrors?.startsAt)}
-          id="event-starts-local"
-          name="startsAtLocal"
-          ref={startsAtInput}
-          required
-          type="datetime-local"
-          defaultValue={startsAt.date && startsAt.time ? `${startsAt.date}T${startsAt.time}` : ""}
-        />
-        <AdminFieldError id="event-starts-local" message={formError || state.fieldErrors?.startsAt} />
+        <div className="zas-admin-wizard-field">
+          <label htmlFor="event-starts-local">Tanggal dan jam mulai</label>
+          <input
+            {...fieldA11yProps("event-starts-local", formError || state.fieldErrors?.startsAt)}
+            id="event-starts-local"
+            name="startsAtLocal"
+            ref={startsAtInput}
+            required
+            type="datetime-local"
+            defaultValue={startsAt.date && startsAt.time ? `${startsAt.date}T${startsAt.time}` : ""}
+          />
+          <AdminFieldError id="event-starts-local" message={formError || state.fieldErrors?.startsAt} />
+        </div>
         <input name="startsAt" ref={startsAtHidden} type="hidden" />
-        <label htmlFor="event-ends-local">Tanggal dan jam selesai</label>
-        <input
-          {...fieldA11yProps("event-ends-local", state.fieldErrors?.endsAt)}
-          id="event-ends-local"
-          name="endsAtLocal"
-          ref={endsAtInput}
-          required
-          type="datetime-local"
-          defaultValue={endsAt.date && endsAt.time ? `${endsAt.date}T${endsAt.time}` : ""}
-        />
-        <AdminFieldError id="event-ends-local" message={state.fieldErrors?.endsAt} />
+        <div className="zas-admin-wizard-field">
+          <label htmlFor="event-ends-local">Tanggal dan jam selesai</label>
+          <input
+            {...fieldA11yProps("event-ends-local", state.fieldErrors?.endsAt)}
+            id="event-ends-local"
+            name="endsAtLocal"
+            ref={endsAtInput}
+            required
+            type="datetime-local"
+            defaultValue={endsAt.date && endsAt.time ? `${endsAt.date}T${endsAt.time}` : ""}
+          />
+          <AdminFieldError id="event-ends-local" message={state.fieldErrors?.endsAt} />
+        </div>
         <input name="endsAt" ref={endsAtHidden} type="hidden" />
-        <label htmlFor="event-timezone">Timezone</label>
-        <input
-          {...fieldA11yProps("event-timezone", state.fieldErrors?.timezone)}
-          id="event-timezone"
-          maxLength={64}
-          name="timezone"
-          onChange={(event) => setTimezone(event.currentTarget.value)}
-          required
-          value={timezone}
-        />
-        <AdminFieldError id="event-timezone" message={state.fieldErrors?.timezone} />
-        <label htmlFor="event-venue">Nama venue</label>
-        <input {...fieldA11yProps("event-venue", state.fieldErrors?.venueName)} defaultValue={values.venueName ?? ""} id="event-venue" maxLength={200} name="venueName" />
-        <AdminFieldError id="event-venue" message={state.fieldErrors?.venueName} />
-        <label htmlFor="event-venue-address">Alamat venue</label>
-        <textarea {...fieldA11yProps("event-venue-address", state.fieldErrors?.venueAddress)} defaultValue={values.venueAddress ?? ""} id="event-venue-address" maxLength={10000} name="venueAddress" rows={3} />
-        <AdminFieldError id="event-venue-address" message={state.fieldErrors?.venueAddress} />
+        <div className="zas-admin-wizard-field">
+          <label htmlFor="event-timezone">Timezone</label>
+          <input
+            {...fieldA11yProps("event-timezone", state.fieldErrors?.timezone)}
+            id="event-timezone"
+            maxLength={64}
+            name="timezone"
+            onChange={(event) => setTimezone(event.currentTarget.value)}
+            required
+            value={timezone}
+          />
+          <AdminFieldError id="event-timezone" message={state.fieldErrors?.timezone} />
+        </div>
+        <div className="zas-admin-wizard-field">
+          <label htmlFor="event-venue">Nama venue</label>
+          <input {...fieldA11yProps("event-venue", state.fieldErrors?.venueName)} defaultValue={values.venueName ?? ""} id="event-venue" maxLength={200} name="venueName" />
+          <AdminFieldError id="event-venue" message={state.fieldErrors?.venueName} />
+        </div>
+        <div className="zas-admin-wizard-field zas-admin-wizard-field-wide">
+          <label htmlFor="event-venue-address">Alamat venue</label>
+          <textarea {...fieldA11yProps("event-venue-address", state.fieldErrors?.venueAddress)} defaultValue={values.venueAddress ?? ""} id="event-venue-address" maxLength={10000} name="venueAddress" rows={3} />
+          <AdminFieldError id="event-venue-address" message={state.fieldErrors?.venueAddress} />
+        </div>
 
         <section className="zas-key-visual-upload zas-admin-event-key-visual" aria-labelledby="event-key-visual-title">
           <p className="zas-admin-eyebrow">EVENT ASSET</p>
@@ -424,51 +434,61 @@ export function EventWizard({
           />
         </section>
 
-        <fieldset className="zas-admin-wizard-panel">
+        <fieldset className="zas-admin-wizard-panel zas-admin-wizard-optional">
           <legend>Pendaftaran (opsional)</legend>
-          <label htmlFor="event-registration-opens-date">Tanggal pendaftaran dibuka</label>
-          <input
-            {...fieldA11yProps("event-registration-opens-date", state.fieldErrors?.registrationOpensAt)}
-            id="event-registration-opens-date"
-            name="registrationOpensDate"
-            ref={registrationOpensDate}
-            type="date"
-            defaultValue={registrationOpensAt.date}
-          />
-          <label htmlFor="event-registration-opens-time">Jam pendaftaran dibuka</label>
-          <input
-            {...fieldA11yProps("event-registration-opens-time", state.fieldErrors?.registrationOpensAt)}
-            id="event-registration-opens-time"
-            name="registrationOpensTime"
-            ref={registrationOpensTime}
-            type="time"
-            defaultValue={registrationOpensAt.time}
-          />
-          <input name="registrationOpensAt" ref={registrationOpensHidden} type="hidden" />
-          <AdminFieldError
-            id="event-registration-opens-date"
-            message={state.fieldErrors?.registrationOpensAt}
-          />
-          <label htmlFor="event-registration-closes-date">Tanggal pendaftaran ditutup</label>
-          <input
-            {...fieldA11yProps("event-registration-closes-date", state.fieldErrors?.registrationClosesAt)}
-            id="event-registration-closes-date"
-            name="registrationClosesDate"
-            ref={registrationClosesDate}
-            type="date"
-            defaultValue={registrationClosesAt.date}
-          />
-          <label htmlFor="event-registration-closes-time">Jam pendaftaran ditutup</label>
-          <input
-            {...fieldA11yProps("event-registration-closes-time", state.fieldErrors?.registrationClosesAt)}
-            id="event-registration-closes-time"
-            name="registrationClosesTime"
-            ref={registrationClosesTime}
-            type="time"
-            defaultValue={registrationClosesAt.time}
-          />
-          <input name="registrationClosesAt" ref={registrationClosesHidden} type="hidden" />
-          <AdminFieldError id="event-registration-closes-date" message={state.fieldErrors?.registrationClosesAt} />
+          <div className="zas-admin-wizard-optional-grid">
+            <div className="zas-admin-wizard-field">
+              <label htmlFor="event-registration-opens-date">Tanggal pendaftaran dibuka</label>
+              <input
+                {...fieldA11yProps("event-registration-opens-date", state.fieldErrors?.registrationOpensAt)}
+                id="event-registration-opens-date"
+                name="registrationOpensDate"
+                ref={registrationOpensDate}
+                type="date"
+                defaultValue={registrationOpensAt.date}
+              />
+            </div>
+            <div className="zas-admin-wizard-field">
+              <label htmlFor="event-registration-opens-time">Jam pendaftaran dibuka</label>
+              <input
+                {...fieldA11yProps("event-registration-opens-time", state.fieldErrors?.registrationOpensAt)}
+                id="event-registration-opens-time"
+                name="registrationOpensTime"
+                ref={registrationOpensTime}
+                type="time"
+                defaultValue={registrationOpensAt.time}
+              />
+            </div>
+            <input name="registrationOpensAt" ref={registrationOpensHidden} type="hidden" />
+            <AdminFieldError
+              id="event-registration-opens-date"
+              message={state.fieldErrors?.registrationOpensAt}
+            />
+            <div className="zas-admin-wizard-field">
+              <label htmlFor="event-registration-closes-date">Tanggal pendaftaran ditutup</label>
+              <input
+                {...fieldA11yProps("event-registration-closes-date", state.fieldErrors?.registrationClosesAt)}
+                id="event-registration-closes-date"
+                name="registrationClosesDate"
+                ref={registrationClosesDate}
+                type="date"
+                defaultValue={registrationClosesAt.date}
+              />
+            </div>
+            <div className="zas-admin-wizard-field">
+              <label htmlFor="event-registration-closes-time">Jam pendaftaran ditutup</label>
+              <input
+                {...fieldA11yProps("event-registration-closes-time", state.fieldErrors?.registrationClosesAt)}
+                id="event-registration-closes-time"
+                name="registrationClosesTime"
+                ref={registrationClosesTime}
+                type="time"
+                defaultValue={registrationClosesAt.time}
+              />
+            </div>
+            <input name="registrationClosesAt" ref={registrationClosesHidden} type="hidden" />
+            <AdminFieldError id="event-registration-closes-date" message={state.fieldErrors?.registrationClosesAt} />
+          </div>
         </fieldset>
         <p className="zas-admin-wizard-note">
           Tanggal, jam, timezone, dan informasi venue perlu dilengkapi sebelum event dapat dipublikasikan.

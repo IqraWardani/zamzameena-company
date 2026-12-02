@@ -60,23 +60,10 @@ export default async function AdminEventsPage() {
           <p>Events appear here after an authorized administrator assigns them to your account.</p>
         </section>
       ) : (
-        <div className={`zas-admin-table-wrap${events.length > 10 ? " zas-data-list-scroll" : ""}`}>
-          <table className="zas-admin-table">
-            <thead>
-              <tr>
-                <th scope="col">Event</th>
-                <th scope="col">Starts</th>
-                <th scope="col">Status</th>
-                <th scope="col">Ticket types</th>
-                <th scope="col">Registrations</th>
-                <th scope="col"><span className="zas-admin-visually-hidden">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((event) => (
-                <tr key={event.id}>
-                  <td>
-                    <div className="zas-admin-event-summary">
+        <section aria-label="Daftar event" className="zas-admin-event-list">
+          {events.map((event) => (
+            <article className="zas-admin-event-card" key={event.id}>
+              <div className="zas-admin-event-summary">
                       {event.keyVisuals[0] &&
                       (event.status === "published" ||
                         session.permissions.includes(EVENT_PERMISSIONS.update)) ? (
@@ -100,24 +87,23 @@ export default async function AdminEventsPage() {
                           {event.keyVisuals[0] ? "Preview" : "No KV"}
                         </span>
                       )}
-                      <span>
+                      <div>
                         <strong>{event.name}</strong>
                         <span className="zas-admin-table-secondary">/{event.slug}</span>
-                      </span>
-                    </div>
-                  </td>
-                  <td>{event.startsAt.toLocaleString("en", { timeZone: event.timezone })}</td>
-                  <td><span className={`zas-admin-status is-${event.status}`}>{event.status}</span></td>
-                  <td>{event._count.ticketTypes}</td>
-                  <td>{event._count.registrations}</td>
-                  <td>
-                    <Link className="zas-admin-text-link" href={`/admin/events/${event.id}`}>Open</Link>
-                    {session.permissions.includes(EVENT_PERMISSIONS.update) && (
-                      <>
-                        {" · "}
-                        {event.status === "draft" ? (
+                      </div>
+              </div>
+              <dl className="zas-admin-event-meta">
+                <div><dt>Mulai</dt><dd>{event.startsAt.toLocaleString("id-ID", { timeZone: event.timezone })}</dd></div>
+                <div><dt>Status</dt><dd><span className={`zas-admin-status is-${event.status}`}>{event.status}</span></dd></div>
+                <div><dt>Jenis tiket</dt><dd>{event._count.ticketTypes}</dd></div>
+                <div><dt>Pendaftar</dt><dd>{event._count.registrations}</dd></div>
+              </dl>
+              <div className="zas-admin-event-actions">
+                <Link className="zas-admin-primary-link" href={`/admin/events/${event.id}`}>Buka event</Link>
+                {session.permissions.includes(EVENT_PERMISSIONS.update) && (
+                  event.status === "draft" ? (
                           <Link
-                            className="zas-admin-text-link"
+                            className="zas-admin-secondary-button"
                             href={`/admin/events/${event.id}/edit`}
                           >
                             Edit
@@ -125,22 +111,19 @@ export default async function AdminEventsPage() {
                         ) : (
                           <button
                             aria-label={`Edit ${event.name} (available for draft events only)`}
-                            className="zas-admin-text-link zas-admin-disabled-action"
+                            className="zas-admin-secondary-button zas-admin-disabled-action"
                             disabled
                             title="Only draft events can be edited."
                             type="button"
                           >
                             Edit
                           </button>
-                        )}
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  )
+                )}
+              </div>
+            </article>
+          ))}
+        </section>
       )}
     </main>
   );

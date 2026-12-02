@@ -1286,14 +1286,38 @@ body:has(.zas-admin-route) {
 .zas-admin-wizard-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.zas-admin-wizard-actions>button,
+.zas-admin-wizard-actions>.zas-admin-small-button {
+  display: inline-flex;
+  width: fit-content;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  height: 42px;
+  margin-top: 0;
+  padding: 0 18px;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .zas-admin-wizard-actions .zas-admin-small-button {
-  margin-top: 10px;
   border-color: var(--zas-line);
   background: transparent;
   color: var(--zas-ink);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.zas-admin-wizard-actions .zas-admin-small-button:hover {
+  border-color: var(--zas-accent);
+  background: rgb(213 173 120 / 8%);
 }
 
 .zas-admin-publish-hint {
@@ -12823,6 +12847,238 @@ body:has(.zas-admin-route) {
   align-items: flex-start;
 }
 
+.zas-sales-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.zas-sales-dialog-backdrop {
+  position: fixed;
+  z-index: 1300;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow-y: auto;
+  background: rgb(5 10 13 / 76%);
+}
+
+.zas-sales-dialog {
+  width: min(820px, 100%);
+  max-height: min(820px, calc(100vh - 48px));
+  overflow: auto;
+  border: 1px solid rgb(238 232 220 / 24%);
+  border-radius: 12px;
+  background: #17232b;
+  box-shadow: 0 28px 80px rgb(0 0 0 / 42%);
+}
+
+.zas-sales-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 24px 18px;
+  border-bottom: 1px solid var(--zas-line);
+}
+
+.zas-sales-dialog-header h2,
+.zas-sales-dialog-section h3 {
+  margin: 0;
+  color: var(--zas-ink);
+}
+
+.zas-sales-dialog-header h2 { font-size: 20px; }
+
+.zas-sales-dialog-header p {
+  margin: 6px 0 0;
+  color: var(--zas-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.zas-sales-dialog-close {
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid rgb(238 232 220 / 30%);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--zas-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.zas-sales-dialog-close:hover { border-color: var(--zas-accent); }
+
+.zas-sales-dialog-content { padding: 24px; }
+
+.zas-sales-member-info,
+.zas-admin-event-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.zas-sales-member-info > div,
+.zas-admin-event-meta > div {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid rgb(238 232 220 / 15%);
+  border-radius: 8px;
+  background: rgb(9 15 19 / 30%);
+}
+
+.zas-sales-member-info dt,
+.zas-admin-event-meta dt {
+  margin-bottom: 5px;
+  color: var(--zas-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.zas-sales-member-info dd,
+.zas-admin-event-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--zas-ink);
+  font-size: 14px;
+}
+
+.zas-sales-dialog-section {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--zas-line);
+}
+
+.zas-sales-dialog-section h3 { margin-bottom: 12px; font-size: 14px; }
+
+.zas-sales-dialog .zas-sales-member-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Keep every label and control aligned inside the edit dialog. */
+.zas-sales-dialog .zas-sales-member-form .zas-sales-field > label,
+.zas-sales-dialog .zas-sales-member-form .zas-sales-field > .zas-form-field-label > label {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  min-width: 0;
+  gap: 4px;
+}
+
+.zas-sales-dialog .zas-sales-member-form .zas-sales-field > label > span,
+.zas-sales-dialog .zas-sales-member-form .zas-sales-field > .zas-form-field-label > label > span {
+  display: inline;
+  flex: none;
+  white-space: nowrap;
+}
+
+.zas-sales-dialog .zas-sales-member-form .zas-sales-field > input:not([type="hidden"]),
+.zas-sales-dialog .zas-sales-member-form .zas-sales-field > select,
+.zas-sales-dialog .zas-sales-member-form .zas-sales-field > .zas-sales-input-with-unit > input {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-inline-size: 0;
+  inline-size: 100%;
+  height: 46px;
+  min-height: 46px;
+}
+
+.zas-sales-dialog .zas-sales-member-form .zas-sales-field > select {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zas-sales-dialog .zas-sales-member-form .zas-sales-input-with-unit {
+  position: relative;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.zas-sales-dialog .zas-sales-member-form .zas-sales-input-with-unit > input {
+  padding-right: 58px;
+}
+
+.zas-sales-dialog .zas-sales-member-form .zas-sales-input-with-unit > span {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+  color: #5d6b72;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.zas-admin-event-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.zas-admin-event-card {
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+  border: 1px solid var(--zas-line);
+  border-radius: 10px;
+  background: rgb(23 35 43 / 76%);
+}
+
+.zas-admin-event-card .zas-admin-event-summary {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+
+.zas-admin-event-card .zas-admin-event-thumbnail {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 8px;
+  background: radial-gradient(ellipse at center, rgb(213 173 120 / 7%), transparent 62%), var(--zas-night-deep);
+  object-fit: contain;
+}
+
+.zas-admin-event-card .zas-admin-event-thumbnail.is-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.zas-admin-event-summary > div { min-width: 0; }
+
+.zas-admin-event-summary strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.zas-admin-event-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+@media (max-width: 600px) {
+  .zas-sales-dialog-backdrop { padding: 12px; }
+  .zas-sales-dialog { max-height: calc(100vh - 24px); }
+  .zas-sales-dialog-header,
+  .zas-sales-dialog-content { padding: 18px; }
+  .zas-sales-member-info,
+  .zas-admin-event-meta,
+  .zas-sales-dialog .zas-sales-member-form { grid-template-columns: 1fr; }
+  .zas-admin-event-list { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 600px) {
   .zas-sales-page .zas-admin-header {
     align-items: flex-start;
@@ -13054,4 +13310,139 @@ body:has(.zas-admin-route) {
     right: 12px;
     width: calc(100vw - 24px);
   }
+}
+
+/* The sales filters use equal control cells, including their actions. */
+.zas-sales-page .zas-sales-filter-form {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.zas-sales-page .zas-sales-filter-form > label {
+  min-width: 0;
+  grid-column: auto;
+}
+
+.zas-sales-page .zas-sales-filter-actions {
+  display: contents;
+}
+
+.zas-sales-page .zas-sales-filter-form input,
+.zas-sales-page .zas-sales-filter-form select,
+.zas-sales-page .zas-sales-filter-actions > .zas-admin-primary-link,
+.zas-sales-page .zas-sales-filter-actions > .zas-admin-secondary-button {
+  box-sizing: border-box;
+  width: 100%;
+  height: 46px;
+  min-height: 46px;
+}
+
+@media (max-width: 1100px) {
+  .zas-sales-page .zas-sales-filter-form {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .zas-sales-page .zas-sales-filter-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .zas-sales-page .zas-sales-filter-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Event schedule fields stack cleanly in a single vertical column. */
+.zas-admin-wizard-schedule {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.zas-admin-wizard-schedule > legend,
+.zas-admin-wizard-schedule > .zas-admin-event-key-visual,
+.zas-admin-wizard-schedule > .zas-admin-wizard-optional,
+.zas-admin-wizard-schedule > .zas-admin-wizard-note,
+.zas-admin-wizard-schedule > .zas-admin-login-error,
+.zas-admin-wizard-schedule > .zas-admin-wizard-actions {
+  grid-column: 1 / -1;
+}
+
+.zas-admin-wizard-schedule > .zas-admin-event-key-visual {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.zas-admin-wizard-field {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 8px;
+}
+
+.zas-admin-wizard-field > label {
+  margin: 0;
+  color: var(--zas-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.zas-admin-wizard-field > input,
+.zas-admin-wizard-field > select,
+.zas-admin-wizard-field > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  min-height: 46px;
+  color-scheme: dark;
+}
+
+.zas-admin-wizard-field > textarea {
+  height: auto;
+  min-height: 112px;
+  padding: 12px 14px;
+}
+
+.zas-admin-wizard-field-wide {
+  grid-column: 1 / -1;
+}
+
+.zas-admin-wizard-optional {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 20px;
+  border: 1px solid var(--zas-line);
+  border-radius: 10px;
+  background: rgb(9 15 19 / 22%);
+}
+
+.zas-admin-wizard-optional > legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 16px;
+  padding: 0;
+  font-size: 21px;
+  line-height: 1.25;
+}
+
+.zas-admin-wizard-optional-grid {
+  clear: both;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.zas-admin-wizard-optional-grid > .zas-admin-field-error {
+  margin: -6px 0 0;
+}
+
+@media (max-width: 600px) {
+  .zas-admin-wizard-optional { padding: 16px; }
 }

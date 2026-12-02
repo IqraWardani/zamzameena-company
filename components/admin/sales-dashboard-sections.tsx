@@ -10,6 +10,7 @@ import {
   SalesMemberForm,
   type SalesMemberFormValues,
 } from "@/components/admin/sales-member-form";
+import { SalesMemberDialog } from "@/components/admin/sales-member-dialog";
 import { ClientSalesCharts } from "@/components/admin/client-sales-charts";
 import { prisma } from "@/lib/db";
 import { isSalesPosition } from "@/lib/sales/hierarchy";
@@ -564,50 +565,63 @@ async function SalesMemberSection({
                       </span>
                     </td>
                     <td>
-                      <details className="zas-sales-member-detail">
-                        <summary>Detail</summary>
-                        <div>
-                          <p><strong>Telepon:</strong> {member.person.phone}</p>
-                          <p><strong>Email:</strong> {member.person.email ?? "—"}</p>
-                          <p><strong>Bergabung:</strong> {member.joinedAt.toLocaleDateString("id-ID", { timeZone: "UTC" })}</p>
-                          <p><strong>Kuota penjualan:</strong> {member.quotaAmount.toString()} tiket</p>
-                          <p><strong>Referral:</strong></p>
-                          <ReferralCopyButtons code={member.referralCode} link={referralUrl} />
+                      <div className="zas-sales-row-actions">
+                        <SalesMemberDialog
+                          description="Informasi kontak, referral, dan pengaturan status anggota."
+                          title={member.person.fullName}
+                          triggerLabel="Detail"
+                        >
+                          <dl className="zas-sales-member-info">
+                            <div><dt>Telepon</dt><dd>{member.person.phone}</dd></div>
+                            <div><dt>Email</dt><dd>{member.person.email ?? "—"}</dd></div>
+                            <div><dt>Bergabung</dt><dd>{member.joinedAt.toLocaleDateString("id-ID", { timeZone: "UTC" })}</dd></div>
+                            <div><dt>Kuota penjualan</dt><dd>{member.quotaAmount.toString()} tiket</dd></div>
+                          </dl>
+                          <section className="zas-sales-dialog-section">
+                            <h3>Referral</h3>
+                            <ReferralCopyButtons code={member.referralCode} link={referralUrl} />
+                          </section>
                           {canManage && (
-                            <>
+                            <section className="zas-sales-dialog-section">
+                              <h3>Status anggota</h3>
                               <SalesMemberActions
                                 active={member.status === "active"}
                                 eventId={event.id}
                                 memberId={member.id}
                                 memberName={member.person.fullName}
                               />
-                              <details className="zas-sales-edit-details">
-                                <summary>Edit anggota</summary>
-                                <SalesMemberForm
-                                  action={editAction}
-                                  eventCode={event.eventCode}
-                                  eventId={event.id}
-                                  formId={`sales-member-${member.id}`}
-                                  supervisors={supervisors}
-                                  values={formValues({
-                                    personId: member.personId,
-                                    position: member.position,
-                                    fullName: member.person.fullName,
-                                    memberCode: member.person.memberCode,
-                                    phone: member.person.phone,
-                                    email: member.person.email,
-                                    region: member.region,
-                                    supervisorMemberId: member.supervisorMemberId,
-                                    joinedAt: member.joinedAt,
-                                    referralCode: member.referralCode,
-                                    quotaAmount: member.quotaAmount,
-                                  })}
-                                />
-                              </details>
-                            </>
+                            </section>
                           )}
-                        </div>
-                      </details>
+                        </SalesMemberDialog>
+                        {canManage && (
+                          <SalesMemberDialog
+                            description="Perbarui data anggota tanpa mengubah riwayat penjualan dan referral."
+                            title={`Edit ${member.person.fullName}`}
+                            triggerLabel="Edit"
+                          >
+                            <SalesMemberForm
+                              action={editAction}
+                              eventCode={event.eventCode}
+                              eventId={event.id}
+                              formId={`sales-member-${member.id}`}
+                              supervisors={supervisors}
+                              values={formValues({
+                                personId: member.personId,
+                                position: member.position,
+                                fullName: member.person.fullName,
+                                memberCode: member.person.memberCode,
+                                phone: member.person.phone,
+                                email: member.person.email,
+                                region: member.region,
+                                supervisorMemberId: member.supervisorMemberId,
+                                joinedAt: member.joinedAt,
+                                referralCode: member.referralCode,
+                                quotaAmount: member.quotaAmount,
+                              })}
+                            />
+                          </SalesMemberDialog>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

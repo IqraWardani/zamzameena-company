@@ -97,6 +97,7 @@ export function SalesMemberForm({
   const [personSearchError, setPersonSearchError] = useState("");
   const [personSearchAttempt, setPersonSearchAttempt] = useState(0);
   const [activePersonIndex, setActivePersonIndex] = useState(-1);
+  const [quotaAmount, setQuotaAmount] = useState(values?.quotaAmount ?? "");
   const normalizedPersonSearch = personSearch.trim();
   const resetAddFormState = useCallback(() => {
     setPosition(nextSalesPosition(supervisors));
@@ -107,6 +108,7 @@ export function SalesMemberForm({
     setPersonSearchStatus("idle");
     setPersonSearchResultQuery(null);
     setPersonSearchError("");
+    setQuotaAmount("");
   }, [supervisors]);
   const {
     state,
@@ -623,14 +625,7 @@ export function SalesMemberForm({
           Atasan langsung
         </FormFieldLabel>
         {expectedSupervisorPosition === null ? (
-          <>
-            <input id={`${formId}-supervisor`} name="supervisorMemberId" type="hidden" value="" />
-            <p className="zas-sales-form-note">
-              {position === "marketing"
-                ? "Marketing adalah jabatan independen sejajar ARM, tanpa atasan maupun bawahan."
-                : "Direktur Pemasaran adalah jabatan opsional di puncak struktur event."}
-            </p>
-          </>
+          <input id={`${formId}-supervisor`} name="supervisorMemberId" type="hidden" value="" />
         ) : (
           <select
             aria-describedby={fieldErrors.supervisorMemberId ? `${formId}-supervisor-error` : undefined}
@@ -666,16 +661,6 @@ export function SalesMemberForm({
               );
             })}
           </select>
-        )}
-        {position === "arm" && eligibleSupervisors.length === 0 && (
-          <p className="zas-sales-form-note">
-            Direktur Pemasaran bersifat opsional. ARM dapat didaftarkan langsung tanpa atasan.
-          </p>
-        )}
-        {supervisorRequired && expectedSupervisorPosition && !hasEligibleSupervisor && (
-          <p className="zas-sales-form-note">
-            Belum ada {SALES_POSITION_LABELS[expectedSupervisorPosition]} aktif yang memiliki slot bawahan tersedia. Tambahkan atau perbarui atasan tersebut terlebih dahulu.
-          </p>
         )}
         {fieldErrors.supervisorMemberId && (
           <span className="zas-sales-field-error" id={`${formId}-supervisor-error`}>
@@ -713,13 +698,12 @@ export function SalesMemberForm({
         </FormFieldLabel>
         <div className="zas-sales-input-with-unit">
           <input
-            aria-describedby={
-              fieldErrors.quotaAmount
-                ? `${formId}-quotaAmount-unit ${formId}-quotaAmount-error`
-                : `${formId}-quotaAmount-unit`
-            }
+            aria-describedby={[
+              quotaAmount.trim() ? `${formId}-quotaAmount-unit` : null,
+              fieldErrors.quotaAmount ? `${formId}-quotaAmount-error` : null,
+            ].filter(Boolean).join(" ") || undefined}
             aria-invalid={Boolean(fieldErrors.quotaAmount)}
-            defaultValue={values?.quotaAmount ?? "0"}
+            onChange={(event) => setQuotaAmount(event.currentTarget.value)}
             id={`${formId}-quotaAmount`}
             inputMode="numeric"
             min="0"
@@ -728,8 +712,9 @@ export function SalesMemberForm({
             required
             step="1"
             type="number"
+            value={quotaAmount}
           />
-          <span id={`${formId}-quotaAmount-unit`}>tiket</span>
+          {quotaAmount.trim() && <span id={`${formId}-quotaAmount-unit`}>tiket</span>}
         </div>
         {fieldErrors.quotaAmount && (
           <span className="zas-sales-field-error" id={`${formId}-quotaAmount-error`}>
