@@ -38,8 +38,8 @@ export const siteNavigation: SiteNavigationItem[] = [
     children: [
       { label: "Event & Program", href: "/event" },
       {
-        label: "Synergy Preneur Summit 2027",
-        href: "/event/synergy-preneur-summit-2027",
+        label: "Link Referral Penjualan",
+        href: "/event/synergy-preneur-summit-2027/link-penjualan",
       },
     ],
   },

@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { getPublicEventPath } from "@/lib/public-events/public";
 
 function subscribeToLocation(): () => void {
@@ -14,6 +21,14 @@ function getLocationOrigin(): string {
 function getServerOrigin(): string {
   return "";
 }
+
+export type ReferralCenterEvent = {
+  slug: string;
+  name: string;
+  subtitle: string;
+  registrationStatus: "open" | "upcoming" | "closed";
+  ticketCode: string | null;
+};
 
 type ReferralSeller = {
   id: string;
@@ -46,6 +61,43 @@ function positionLabel(position: string): string {
   }
 }
 
+function registrationStatusLabel(status: ReferralCenterEvent["registrationStatus"]): string {
+  switch (status) {
+    case "open": return "Pendaftaran dibuka";
+    case "upcoming": return "Segera dibuka";
+    case "closed": return "Pendaftaran ditutup";
+  }
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback if Clipboard API is restricted.
+    }
+  }
+
+  if (typeof document === "undefined") return false;
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+}
+
 export function ReferralLinkSearch({
   eventName,
   eventSlug,
@@ -62,18 +114,23 @@ export function ReferralLinkSearch({
   const [searching, setSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [searchError, setSearchError] = useState("");
+  const debounceTimerRef = useRef<number | null>(null);
+  const requestControllerRef = useRef<AbortController | null>(null);
   const origin = useSyncExternalStore(
     subscribeToLocation,
     getLocationOrigin,
     getServerOrigin,
   );
 
-  useEffect(() => {
-    const term = query.trim();
-    if (term.length < 2 || selected) return;
+  const executeSearch = useCallback(
+    async (term: string, autoSelect: boolean) => {
+      requestControllerRef.current?.abort();
+      const controller = new AbortController();
+      requestControllerRef.current = controller;
 
-    const controller = new AbortController();
-    const timeout = window.setTimeout(async () => {
+      setSearching(true);
+      setSearchError("");
+
       try {
         const params = new URLSearchParams({ eventSlug, q: term });
         const response = await fetch(`/api/referrals/search?${params}`, {
@@ -81,32 +138,61 @@ export function ReferralLinkSearch({
           signal: controller.signal,
         });
         const payload: unknown = await response.json();
-        if (
+        const members =
           response.ok &&
           payload &&
           typeof payload === "object" &&
           "members" in payload &&
           Array.isArray(payload.members)
-        ) {
-          setResults(payload.members.filter(isReferralSeller));
-          setHasSearched(true);
-        } else {
-          setResults([]);
-          setHasSearched(true);
+            ? payload.members.filter(isReferralSeller)
+            : [];
+
+        if (autoSelect && members.length > 0) {
+          const normalizedTerm = term.toLowerCase();
+          const exactCodeMatch = members.find(
+            (member) => member.referralCode.toLowerCase() === normalizedTerm,
+          );
+          const directMatch = exactCodeMatch ?? (members.length === 1 ? members[0] : null);
+          if (directMatch) {
+            setSelected(directMatch);
+            setQuery(directMatch.fullName);
+            setResults([]);
+            setHasSearched(true);
+            return;
+          }
         }
+
+        setResults(members);
+        setHasSearched(true);
       } catch {
         if (!controller.signal.aborted) {
           setSearchError("Pencarian belum dapat dilakukan. Silakan coba kembali.");
         }
       } finally {
-        if (!controller.signal.aborted) setSearching(false);
+        if (!controller.signal.aborted) {
+          setSearching(false);
+        }
       }
+    },
+    [eventSlug],
+  );
+
+  useEffect(() => {
+    const term = query.trim();
+    if (term.length < 2 || selected) return;
+
+    debounceTimerRef.current = window.setTimeout(() => {
+      void executeSearch(term, false);
     }, 250);
+
     return () => {
-      window.clearTimeout(timeout);
-      controller.abort();
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      requestControllerRef.current?.abort();
     };
-  }, [eventSlug, query, selected]);
+  }, [executeSearch, query, selected]);
 
   function referralUrl(seller: ReferralSeller) {
     return `${origin}${getPublicEventPath(
@@ -117,14 +203,26 @@ export function ReferralLinkSearch({
     )}`;
   }
 
-  async function copyReferralLink() {
-    if (!selected || !ticketCode || !origin) return;
-    try {
-      await navigator.clipboard.writeText(referralUrl(selected));
-      setMessage("Link referral berhasil disalin.");
-    } catch {
-      setMessage("Link tidak dapat disalin. Salin link yang tampil secara manual.");
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
+
+    const term = query.trim();
+    setMessage("");
+    if (term.length < 2) {
+      setSelected(null);
+      setResults([]);
+      setHasSearched(false);
+      setSearching(false);
+      setSearchError("Masukkan minimal 2 karakter nama atau kode referral.");
+      return;
+    }
+
+    if (selected) return;
+    void executeSearch(term, true);
   }
 
   const selectedReferralUrl =
@@ -138,28 +236,90 @@ export function ReferralLinkSearch({
     ? `https://wa.me/?text=${encodeURIComponent(shareText)}`
     : "";
 
+  async function copyReferralLink() {
+    if (!selectedReferralUrl) return;
+    const copied = await copyTextToClipboard(selectedReferralUrl);
+    setMessage(
+      copied
+        ? "Link referral berhasil disalin."
+        : "Link tidak dapat disalin. Salin link yang tampil secara manual.",
+    );
+  }
+
+  async function shareReferralLink() {
+    if (!selected || !selectedReferralUrl) return;
+
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: eventName,
+          text: shareText,
+          url: selectedReferralUrl,
+        });
+        setMessage("Link referral berhasil dibagikan.");
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+      }
+    }
+
+    const popup = window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+    if (popup) {
+      setMessage("Membuka WhatsApp untuk membagikan link referral.");
+      return;
+    }
+
+    const copied = await copyTextToClipboard(selectedReferralUrl);
+    setMessage(
+      copied
+        ? "Fitur bagikan tidak tersedia di browser ini. Link referral berhasil disalin."
+        : "Fitur bagikan tidak tersedia. Salin link yang tampil secara manual.",
+    );
+  }
+
   return (
     <div className="zas-referral-search">
-      <label htmlFor="referral-seller-search">Cari nama PIC / Tim Referral</label>
-      <input
-        autoComplete="off"
-        id="referral-seller-search"
-        maxLength={80}
-        onChange={(event) => {
-          const value = event.currentTarget.value;
-          setQuery(value);
-          setSelected(null);
-          setResults([]);
-          setSearching(value.trim().length >= 2);
-          setMessage("");
-          setSearchError("");
-          setHasSearched(false);
-        }}
-        placeholder="Ketik minimal 2 karakter"
-        value={query}
-      />
-      {query.trim().length < 2 && (
-        <p className="zas-referral-help">Masukkan minimal 2 karakter nama untuk mencari anggota aktif.</p>
+      <div className="zas-referral-step-header">
+        <h2>LINK PENJUALAN</h2>
+        <p>Masukkan nama atau kode referral Anda.</p>
+      </div>
+
+      <form className="zas-referral-search-form" onSubmit={handleSearchSubmit}>
+        <label htmlFor="referral-seller-search">Nama atau Kode Referral</label>
+        <div className="zas-referral-search-controls">
+          <input
+            autoComplete="off"
+            id="referral-seller-search"
+            maxLength={80}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setQuery(value);
+              setSelected(null);
+              setResults([]);
+              setSearching(value.trim().length >= 2);
+              setMessage("");
+              setSearchError("");
+              setHasSearched(false);
+            }}
+            placeholder="Ketik nama PIC atau kode referral"
+            value={query}
+          />
+          <button
+            className="zas-referral-search-submit"
+            disabled={searching}
+            type="submit"
+          >
+            {searching ? "MENCARI..." : "CARI"}
+          </button>
+        </div>
+      </form>
+
+      {query.trim().length < 2 && !searchError && (
+        <p className="zas-referral-help">
+          Masukkan minimal 2 karakter nama atau kode referral anggota aktif.
+        </p>
       )}
       {results.length > 0 && (
         <ul className="zas-referral-results">
@@ -178,7 +338,9 @@ export function ReferralLinkSearch({
               >
                 <strong>{seller.fullName}</strong>
                 <span>
-                  {positionLabel(seller.position)} · {seller.region} · {seller.referralCode}
+                  {positionLabel(seller.position)}
+                  {seller.region ? ` · ${seller.region}` : ""}
+                  {` · ${seller.referralCode}`}
                 </span>
               </button>
             </li>
@@ -186,7 +348,7 @@ export function ReferralLinkSearch({
         </ul>
       )}
       {searching && <p className="zas-referral-help" role="status">Mencari PIC / Tim Referral...</p>}
-      {searchError && <p className="zas-referral-status" role="alert">{searchError}</p>}
+      {searchError && <p className="zas-referral-status is-error" role="alert">{searchError}</p>}
       {query.trim().length >= 2 &&
         hasSearched &&
         !searching &&
@@ -197,49 +359,50 @@ export function ReferralLinkSearch({
       )}
       {selected && (
         <section className="zas-referral-result" aria-live="polite">
-          <p>PIC / Tim Referral terpilih</p>
-          <h2>{selected.fullName}</h2>
-          <p>
-            {positionLabel(selected.position)}
-            {selected.region ? ` · ${selected.region}` : ""}
-            {" · "}
-            <code>{selected.referralCode}</code>
-          </p>
+          <p className="zas-referral-result-eyebrow">LINK REFERRAL ANDA</p>
+          <dl className="zas-referral-pic-details">
+            <div>
+              <dt>Nama PIC</dt>
+              <dd>
+                <strong>{selected.fullName}</strong>
+                <span>
+                  {positionLabel(selected.position)}
+                  {selected.region ? ` · ${selected.region}` : ""}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Kode Referral</dt>
+              <dd>
+                <code>{selected.referralCode}</code>
+              </dd>
+            </div>
+          </dl>
           {ticketCode ? (
-            <>
-              <label htmlFor="personal-referral-link">Link Referral</label>
+            <div className="zas-referral-link-box">
+              <label htmlFor="personal-referral-link">LINK PENJUALAN</label>
               <input
                 id="personal-referral-link"
                 readOnly
                 value={selectedReferralUrl}
               />
               <div className="zas-referral-actions">
-                <button onClick={copyReferralLink} type="button">
-                  Salin Link Referral
-                </button>
-                <a
-                  className="zas-referral-whatsapp"
-                  href={whatsappUrl}
-                  rel="noreferrer"
-                  target="_blank"
+                <button
+                  className="zas-referral-copy-button"
+                  onClick={copyReferralLink}
+                  type="button"
                 >
-                  <svg aria-hidden="true" fill="none" viewBox="0 0 24 24">
-                    <path
-                      d="M20 11.7a8.1 8.1 0 0 1-12 7.1L4 20l1.2-3.8A8.1 8.1 0 1 1 20 11.7Z"
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="1.8"
-                    />
-                    <path
-                      d="M9 8.2c.2-.4.4-.4.7-.4h.4c.2 0 .4.1.5.4l.7 1.6c.1.2.1.4 0 .6l-.5.6c-.2.2-.2.4 0 .6.5.9 1.2 1.6 2.1 2.1.2.1.4.1.6-.1l.6-.7c.2-.2.4-.2.6-.1l1.5.7c.3.1.4.3.4.5 0 .5-.2 1-.6 1.3-.4.4-1 .6-1.6.5-1.2-.2-2.6-.9-3.8-2.1-1.1-1.1-1.8-2.4-2-3.5-.1-.8.1-1.5.4-2Z"
-                      fill="currentColor"
-                    />
-                  </svg>
-                  Bagikan via WhatsApp
-                </a>
+                  SALIN LINK
+                </button>
+                <button
+                  className="zas-referral-share-button"
+                  onClick={shareReferralLink}
+                  type="button"
+                >
+                  BAGIKAN
+                </button>
               </div>
-            </>
+            </div>
           ) : (
             <p className="zas-referral-help">
               Akses peserta belum tersedia, jadi link referral untuk halaman registrasi belum dapat dibuat.
@@ -248,6 +411,73 @@ export function ReferralLinkSearch({
         </section>
       )}
       {message && <p className="zas-referral-status" role="status">{message}</p>}
+    </div>
+  );
+}
+
+export function ReferralCenter({ events }: { events: ReferralCenterEvent[] }) {
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const selectedEvent = events.find((item) => item.slug === selectedSlug) ?? null;
+
+  if (!selectedEvent) {
+    return (
+      <section aria-labelledby="referral-select-event-title" className="zas-referral-step">
+        <div className="zas-referral-step-header">
+          <h2 id="referral-select-event-title">PILIH EVENT</h2>
+          <p>Pilih event yang ingin Anda promosikan.</p>
+        </div>
+
+        <div className="zas-referral-event-grid">
+          {events.map((event) => (
+            <article className="zas-referral-event-card" key={event.slug}>
+              <div className="zas-referral-event-card-body">
+                <span className={`zas-referral-event-badge is-${event.registrationStatus}`}>
+                  {registrationStatusLabel(event.registrationStatus)}
+                </span>
+                <h3>{event.name}</h3>
+                {event.subtitle && (
+                  <p className="zas-referral-event-meta">{event.subtitle}</p>
+                )}
+              </div>
+              <button
+                className="zas-referral-select-button"
+                onClick={() => setSelectedSlug(event.slug)}
+                type="button"
+              >
+                PILIH EVENT
+              </button>
+            </article>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <div className="zas-referral-active-flow">
+      <section aria-label="Event terpilih" className="zas-referral-selected-event">
+        <div className="zas-referral-selected-event-info">
+          <p className="zas-referral-selected-badge">✓ Event dipilih</p>
+          <h2>{selectedEvent.name}</h2>
+          {selectedEvent.subtitle && (
+            <p className="zas-referral-event-meta">{selectedEvent.subtitle}</p>
+          )}
+        </div>
+        <button
+          className="zas-referral-change-button"
+          onClick={() => setSelectedSlug(null)}
+          type="button"
+        >
+          GANTI EVENT
+        </button>
+      </section>
+
+      <ReferralLinkSearch
+        eventName={selectedEvent.name}
+        eventSlug={selectedEvent.slug}
+        key={selectedEvent.slug}
+        ticketCode={selectedEvent.ticketCode}
+      />
     </div>
   );
 }
