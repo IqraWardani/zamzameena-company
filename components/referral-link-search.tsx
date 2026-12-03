@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type FormEvent,
 } from "react";
 import { getPublicEventPath } from "@/lib/public-events/public";
@@ -28,6 +29,7 @@ export type ReferralCenterEvent = {
   subtitle: string;
   registrationStatus: "open" | "upcoming" | "closed";
   ticketCode: string | null;
+  keyVisualUrl: string | null;
 };
 
 type ReferralSeller = {
@@ -429,7 +431,17 @@ export function ReferralCenter({ events }: { events: ReferralCenterEvent[] }) {
 
         <div className="zas-referral-event-grid">
           {events.map((event) => (
-            <article className="zas-referral-event-card" key={event.slug}>
+            <article
+              className={`zas-referral-event-card${event.keyVisualUrl ? " has-kv" : ""}`}
+              key={event.slug}
+              style={
+                event.keyVisualUrl
+                  ? ({
+                      "--zas-referral-card-kv": `url("${event.keyVisualUrl}")`,
+                    } as CSSProperties)
+                  : undefined
+              }
+            >
               <div className="zas-referral-event-card-body">
                 <span className={`zas-referral-event-badge is-${event.registrationStatus}`}>
                   {registrationStatusLabel(event.registrationStatus)}

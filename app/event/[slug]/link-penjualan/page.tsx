@@ -35,6 +35,7 @@ function toReferralCenterEvent(event: PublicEvent): ReferralCenterEvent {
     subtitle: formatEventSubtitle(event),
     registrationStatus: event.registrationStatus,
     ticketCode: event.ticketTypes[0]?.code ?? null,
+    keyVisualUrl: event.keyVisualUrl,
   };
 }
 

@@ -3960,18 +3960,42 @@ body:has(.zas-admin-route) {
 }
 
 .zas-referral-event-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 20px;
   min-width: 0;
+  overflow: hidden;
   padding: 24px;
   border: 1px solid var(--zas-line);
   border-radius: 10px;
   background: rgb(11 17 23 / 78%);
+  isolation: isolate;
   transition:
     border-color 180ms ease,
     transform 180ms ease;
+}
+
+.zas-referral-event-card.has-kv::before {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  background-image: var(--zas-referral-card-kv);
+  background-position: center;
+  background-size: cover;
+  opacity: 0.28;
+  content: "";
+  pointer-events: none;
+}
+
+.zas-referral-event-card.has-kv::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(160deg, rgb(11 17 23 / 58%), rgb(16 24 32 / 42%));
+  content: "";
+  pointer-events: none;
 }
 
 .zas-referral-event-card:hover {
