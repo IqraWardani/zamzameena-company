@@ -17,6 +17,13 @@ import {
   createInvoiceNumber,
   getEventYear,
 } from "@/lib/registration/invoice-number";
+import {
+  allocateSpsTransferCode,
+  createInvoiceTransferCodeUsage,
+  getDatabaseTimestamp,
+  updateInvoiceTransferCodeUsage,
+} from "@/lib/registration/transfer-code";
+import { createFallbackInvoice } from "@/lib/registration/fallback-invoice";
 
 export type PaymentSubmissionState = { error?: string; message?: string };
 
@@ -99,7 +106,7 @@ export async function submitPaymentProof(
       const registration = await transaction.registration.findFirst({
         where: { id: registrationId },
         include: {
-          event: { select: { startsAt: true, timezone: true } },
+          event: { select: { slug: true, startsAt: true, timezone: true } },
           ticketType: { select: { priceAmount: true, currency: true } },
           invoices: {
             orderBy: { issuedAt: "desc" },
@@ -130,23 +137,40 @@ export async function submitPaymentProof(
           Prisma.sql`SELECT nextval('public.invoice_number_seq') AS value`,
         );
         if (!sequence) throw new Error("Invoice sequence did not return a value.");
-        invoice = await transaction.invoice.create({
-          data: {
+        const fallback = await createFallbackInvoice(
+          {
+            allocateTransferCode: () => allocateSpsTransferCode(transaction),
+            createInvoice: (data) =>
+              transaction.invoice.create({
+                data: {
+                  ...data,
+                  unitPriceAmount: new Prisma.Decimal(data.unitPriceAmount),
+                  subtotalAmount: new Prisma.Decimal(data.subtotalAmount),
+                  discountAmount: new Prisma.Decimal(data.discountAmount),
+                  amountDue: new Prisma.Decimal(data.amountDue),
+                  status: "pending",
+                },
+                include: { payments: true },
+              }),
+            createInvoiceTransferCodeUsage: (usage) =>
+              createInvoiceTransferCodeUsage(transaction, usage),
+          },
+          {
+            eventSlug: registration.event.slug,
             invoiceNumber: createInvoiceNumber(
               getEventYear(registration.event.startsAt, registration.event.timezone),
               sequence.value,
             ),
             registrationId: registration.id,
+            unitPriceAmount: registration.ticketType.priceAmount.toString(),
             currency: registration.ticketType.currency,
-            unitPriceAmount: registration.ticketType.priceAmount,
-            quantity: 1,
-            subtotalAmount: registration.ticketType.priceAmount,
-            discountAmount: new Prisma.Decimal(0),
-            amountDue: registration.ticketType.priceAmount,
-            status: "pending",
+            getDatabaseTimestamp: () => getDatabaseTimestamp(transaction),
           },
-          include: { payments: true },
-        });
+        );
+        if (fallback.kind === "transfer_code_unavailable") {
+          return { kind: "transfer_code_unavailable" as const };
+        }
+        invoice = fallback.invoice;
       } else if (invoice.status === "rejected") {
         invoice = await transaction.invoice.update({
           where: { id: invoice.id },
@@ -156,6 +180,13 @@ export async function submitPaymentProof(
           },
           include: { payments: true },
         });
+        if (invoice.transferCode !== null) {
+          await updateInvoiceTransferCodeUsage(transaction, {
+            invoiceId: invoice.id,
+            transferCode: invoice.transferCode,
+            status: "pending",
+          });
+        }
       }
       if (invoice.status !== "pending" || invoice.amountDue.lessThanOrEqualTo(0)) {
         return { kind: "not_payable" as const };
@@ -197,6 +228,13 @@ export async function submitPaymentProof(
         where: { id: invoice.id },
         data: { status: "payment_submitted" },
       });
+      if (invoice.transferCode !== null) {
+        await updateInvoiceTransferCodeUsage(transaction, {
+          invoiceId: invoice.id,
+          transferCode: invoice.transferCode,
+          status: "payment_submitted",
+        });
+      }
       await transaction.registration.update({
         where: { id: registration.id },
         data: { status: "payment_submitted" },
@@ -214,6 +252,10 @@ export async function submitPaymentProof(
         return { error: "This registration is not accepting payment claims." };
       case "not_payable":
         return { error: "This invoice cannot accept a transfer claim. Please contact the event organizer." };
+      case "transfer_code_unavailable":
+        return {
+          error: "Kode unik transfer SPS 2027 belum tersedia. Silakan coba kembali nanti.",
+        };
       case "submitted":
         revalidatePath("/participant");
         return { message: "Payment proof received. An administrator will review it; no payment is approved automatically." };

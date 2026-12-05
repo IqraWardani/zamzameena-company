@@ -50,6 +50,9 @@ export default async function ParticipantPortalPage() {
           id: true,
           invoiceNumber: true,
           amountDue: true,
+          subtotalAmount: true,
+          discountAmount: true,
+          transferCode: true,
           currency: true,
           status: true,
           payments: {
@@ -114,6 +117,10 @@ export default async function ParticipantPortalPage() {
               registration.status === "pending_payment" ||
               registration.status === "payment_rejected";
             const amountDue = invoice?.amountDue ?? registration.ticketType.priceAmount;
+            const discountedAmount = invoice
+              ? (invoice.subtotalAmount ?? invoice.amountDue)
+                .minus(invoice.discountAmount ?? 0)
+              : registration.ticketType.priceAmount;
 
             return (
               <section className="zas-registration-card" key={registration.id}>
@@ -130,13 +137,26 @@ export default async function ParticipantPortalPage() {
                     <dt>Registration status</dt>
                     <dd><span className="zas-payment-status">{registration.status.replaceAll("_", " ")}</span></dd>
                   </div>
-                  <div>
-                    <dt>Amount due</dt>
-                    <dd>
-                      {amountDue.toFixed(2)} {invoice?.currency.trim() ?? registration.ticketType.currency.trim()}
-                    </dd>
-                  </div>
                   {invoice && (
+                    <>
+                    <div>
+                      <dt>Harga setelah diskon</dt>
+                      <dd>
+                        {discountedAmount.toFixed(2)} {invoice.currency.trim()}
+                      </dd>
+                    </div>
+                    {invoice.transferCode !== null && (
+                      <div>
+                        <dt>Kode unik transfer</dt>
+                        <dd>{String(invoice.transferCode).padStart(3, "0")}</dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt>Total transfer</dt>
+                      <dd>
+                        <strong>{amountDue.toFixed(2)} {invoice.currency.trim()}</strong>
+                      </dd>
+                    </div>
                     <div>
                       <dt>Invoice number</dt>
                       <dd>
@@ -144,6 +164,7 @@ export default async function ParticipantPortalPage() {
                         {" · "}{invoice.status.replaceAll("_", " ")}
                       </dd>
                     </div>
+                    </>
                   )}
                   {payment && <div><dt>Payment review</dt><dd>{payment.status}</dd></div>}
                   {registration.tickets[0] && (
@@ -151,6 +172,12 @@ export default async function ParticipantPortalPage() {
                   )}
                 </dl>
                 {invoice && (
+                  <>
+                    {invoice.transferCode !== null && canSubmitProof && (
+                      <p className="zas-payment-message" role="note">
+                        Transfer tepat sesuai total invoice, termasuk kode unik. Pembayaran tetap diverifikasi manual.
+                      </p>
+                    )}
                   <p>
                     <a
                       className="zas-registration-download"
@@ -159,6 +186,7 @@ export default async function ParticipantPortalPage() {
                       Preview and download invoice
                     </a>
                   </p>
+                  </>
                 )}
 
                 {payment?.reviewNote && (

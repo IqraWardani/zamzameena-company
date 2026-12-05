@@ -48,6 +48,8 @@ export type PublicEvent = PublicEventRow & {
   ticketTypes: PublicTicketType[];
 };
 
+export type PublicEventRegistrationStatus = "open" | "upcoming" | "closed";
+
 export type PublicEventRepository = {
   listPublishedEvents(): Promise<PublicEventRow[]>;
   findPublishedEvent(
@@ -74,10 +76,10 @@ export function getPublicEventPath(
   }`;
 }
 
-function getRegistrationStatus(
+export function getPublicEventRegistrationStatus(
   event: Pick<PublicEventRow, "registrationOpensAt" | "registrationClosesAt">,
-  now: Date,
-): PublicEvent["registrationStatus"] {
+  now = new Date(),
+): PublicEventRegistrationStatus {
   if (event.registrationClosesAt && event.registrationClosesAt <= now) {
     return "closed";
   }
@@ -91,7 +93,7 @@ function mapPublicEvent(
   event: PublicEventWithTicketsRow | PublicEventRow,
   now: Date,
 ): PublicEvent {
-  const registrationStatus = getRegistrationStatus(event, now);
+  const registrationStatus = getPublicEventRegistrationStatus(event, now);
   const ticketTypes = "ticketTypes" in event && registrationStatus === "open"
     ? event.ticketTypes
         .filter((ticket) => {

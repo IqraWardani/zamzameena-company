@@ -81,6 +81,7 @@ export async function deliverInvoiceEmail(
         quantity: true,
         subtotalAmount: true,
         discountAmount: true,
+        transferCode: true,
         currency: true,
         issuedAt: true,
         status: true,
@@ -118,6 +119,9 @@ export async function deliverInvoiceEmail(
     const snapshotSubtotal = invoice.subtotalAmount ?? invoice.amountDue;
     const quantity = invoice.quantity ?? 1;
     const discountAmount = invoice.discountAmount?.toFixed(2) ?? "0.00";
+    const discountedAmount = snapshotSubtotal
+      .minus(invoice.discountAmount ?? 0)
+      .toFixed(2);
     const unitPrice = invoice.unitPriceAmount?.toFixed(2) ?? null;
     const safeEventName = eventName.replace(/[\r\n\t]+/g, " ").trim();
     const pdf = await createInvoicePdf({
@@ -144,10 +148,12 @@ export async function deliverInvoiceEmail(
         description: ticketName,
         quantity,
         unitPrice,
-        total: invoice.amountDue.toFixed(2),
+        total: snapshotSubtotal.toFixed(2),
       }],
       subtotal: snapshotSubtotal.toFixed(2),
+      discountedAmount,
       discountAmount,
+      transferCode: invoice.transferCode,
       paymentMethod: invoice.payments[0]?.senderBank
         ? `Bank Transfer (${invoice.payments[0].senderBank})`
         : null,
@@ -175,7 +181,14 @@ export async function deliverInvoiceEmail(
           ...(Number(discountAmount) > 0
             ? [`Discount: ${discountAmount} ${invoice.currency.trim()}`]
             : []),
+          `Price after discount: ${discountedAmount} ${invoice.currency.trim()}`,
+          ...(invoice.transferCode !== null
+            ? [`Unique transfer code: ${String(invoice.transferCode).padStart(3, "0")}`]
+            : []),
           `Amount due: ${amount}`,
+          ...(invoice.transferCode !== null
+            ? ["Please transfer the exact amount shown, including the unique transfer code. Payments are manually verified."]
+            : []),
           `Issued: ${invoice.issuedAt.toISOString()}`,
         ].join("\n"),
         html: [
@@ -191,7 +204,14 @@ export async function deliverInvoiceEmail(
           ...(Number(discountAmount) > 0
             ? [`<p><strong>Discount:</strong> ${escapeHtml(discountAmount)} ${escapeHtml(invoice.currency.trim())}</p>`]
             : []),
+          `<p><strong>Price after discount:</strong> ${escapeHtml(discountedAmount)} ${escapeHtml(invoice.currency.trim())}</p>`,
+          ...(invoice.transferCode !== null
+            ? [`<p><strong>Unique transfer code:</strong> ${String(invoice.transferCode).padStart(3, "0")}</p>`]
+            : []),
           `<p><strong>Amount due:</strong> ${escapeHtml(amount)}</p>`,
+          ...(invoice.transferCode !== null
+            ? ["<p>Please transfer the exact amount shown, including the unique transfer code. Payments are manually verified.</p>"]
+            : []),
           `<p><strong>Issued:</strong> ${escapeHtml(invoice.issuedAt.toISOString())}</p>`,
         ].join(""),
         attachments: [

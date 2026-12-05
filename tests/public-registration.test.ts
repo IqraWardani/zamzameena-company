@@ -13,6 +13,7 @@ import {
   createInvoiceNumber,
   getEventYear,
 } from "../lib/registration/invoice-number";
+import { createFallbackInvoice } from "../lib/registration/fallback-invoice";
 
 const NOW = new Date("2026-11-15T07:00:00.000Z");
 const EVENT_ID = "00000000-0000-4000-8000-000000000001";
@@ -20,6 +21,81 @@ const OTHER_EVENT_ID = "00000000-0000-4000-8000-000000000002";
 const TICKET_ID = "00000000-0000-4000-8000-000000000003";
 const OTHER_TICKET_ID = "00000000-0000-4000-8000-000000000004";
 const SELLER_ID = "00000000-0000-4000-8000-000000000005";
+
+test("participant missing-invoice fallback allocates an SPS code in the invoice transaction", async () => {
+  const createdInvoices: Array<Record<string, unknown>> = [];
+  const transferCodeUsages: Array<Record<string, unknown>> = [];
+  let allocationCalls = 0;
+  const result = await createFallbackInvoice(
+    {
+      allocateTransferCode: async () => {
+        allocationCalls += 1;
+        return 127;
+      },
+      createInvoice: async (data) => {
+        createdInvoices.push(data);
+        return { id: "invoice-fallback-participant", ...data };
+      },
+      createInvoiceTransferCodeUsage: async (usage) => {
+        transferCodeUsages.push(usage);
+      },
+    },
+    {
+      eventSlug: "synergy-preneur-summit-2027",
+      invoiceNumber: "SPS27-FALLBACK-001",
+      registrationId: "registration-fallback-participant",
+      unitPriceAmount: "3500000.00",
+      currency: "IDR",
+      getDatabaseTimestamp: async () => NOW,
+    },
+  );
+
+  assert.equal(result.kind, "created");
+  if (result.kind !== "created") return;
+  assert.equal(allocationCalls, 1);
+  assert.equal(result.transferCode, 127);
+  assert.equal(result.amountDue, "3500127.00");
+  assert.equal(createdInvoices.length, 1);
+  assert.equal(createdInvoices[0]?.transferCode, 127);
+  assert.equal(createdInvoices[0]?.quantity, 1);
+  assert.deepEqual(transferCodeUsages, [{
+    invoiceId: "invoice-fallback-participant",
+    transferCode: 127,
+    allocatedAt: NOW,
+  }]);
+});
+
+test("participant zero-price fallback invoice does not request or store a transfer code", async () => {
+  let allocationCalls = 0;
+  let usageCalls = 0;
+  const result = await createFallbackInvoice(
+    {
+      allocateTransferCode: async () => {
+        allocationCalls += 1;
+        return 127;
+      },
+      createInvoice: async (data) => ({ id: "invoice-fallback-free", ...data }),
+      createInvoiceTransferCodeUsage: async () => {
+        usageCalls += 1;
+      },
+    },
+    {
+      eventSlug: "synergy-preneur-summit-2027",
+      invoiceNumber: "SPS27-FALLBACK-FREE",
+      registrationId: "registration-fallback-free",
+      unitPriceAmount: "0.00",
+      currency: "IDR",
+      getDatabaseTimestamp: async () => NOW,
+    },
+  );
+
+  assert.equal(result.kind, "created");
+  if (result.kind !== "created") return;
+  assert.equal(result.transferCode, null);
+  assert.equal(result.amountDue, "0.00");
+  assert.equal(allocationCalls, 0);
+  assert.equal(usageCalls, 0);
+});
 
 function registrationForm(overrides: Record<string, string> = {}): FormData {
   const form = new FormData();
@@ -48,7 +124,7 @@ function validInput() {
 class MemoryRegistrationRepository implements RegistrationRepository {
   event = {
     id: EVENT_ID,
-    slug: "synergy-preneur-summit-2027",
+    slug: "zas-summit",
     name: "ZAS Summit",
     status: "published",
     startsAt: new Date("2027-01-15T02:00:00.000Z"),
@@ -96,13 +172,26 @@ class MemoryRegistrationRepository implements RegistrationRepository {
     subtotalAmount: string;
     discountAmount: string;
     amountDue: string;
+    transferCode: number | null;
+    allocatedAt: Date;
     currency: string;
+  }> = [];
+  usedTransferCodes = new Set<number>();
+  allocationNow = NOW;
+  transferCodeUsages: Array<{
+    invoiceId: string;
+    transferCode: number;
+    status: string;
+    paymentVerifiedAt: Date | null;
+    reusableAt: Date | null;
+    releasedAt: Date | null;
   }> = [];
   invoiceNotifications: Array<{ invoiceId: string; registrationId: string; recipient: string }> = [];
   issuedTickets: string[] = [];
   privacyConsents = new Set<string>();
   nextId = 0;
   nextInvoiceSequenceValue = BigInt(0);
+  private transactionTail: Promise<void> = Promise.resolve();
   activeReferral: {
     id: string;
     referralCode: string;
@@ -117,8 +206,41 @@ class MemoryRegistrationRepository implements RegistrationRepository {
     const transaction: RegistrationTransaction = {
       lockParticipantEmail: async () => {},
       nextInvoiceSequence: async () => ++this.nextInvoiceSequenceValue,
-      findEventBySlug: async (slug) => (slug === "zas-summit" ? this.event : null),
+      findEventBySlug: async (slug) => (slug === this.event.slug ? this.event : null),
       lockEventAvailability: async () => {},
+      allocateTransferCode: async () => {
+        const now = this.allocationNow;
+        const reuseDelayMs = 14 * 24 * 60 * 60 * 1000;
+        for (const usage of this.transferCodeUsages) {
+          if (
+            usage.releasedAt === null &&
+            usage.status === "paid" &&
+            usage.paymentVerifiedAt !== null &&
+            usage.paymentVerifiedAt.getTime() + reuseDelayMs <= now.getTime()
+          ) {
+            usage.reusableAt = new Date(usage.paymentVerifiedAt.getTime() + reuseDelayMs);
+            usage.releasedAt = now;
+          }
+        }
+        for (let code = 1; code <= 999; code += 1) {
+          if (!this.usedTransferCodes.has(code)) return code;
+        }
+        const activeCodes = new Set(
+          this.transferCodeUsages
+            .filter((usage) => usage.releasedAt === null)
+            .map((usage) => usage.transferCode),
+        );
+        const reusable = this.transferCodeUsages
+          .filter((usage) =>
+            usage.releasedAt !== null && !activeCodes.has(usage.transferCode),
+          )
+          .sort((left, right) =>
+            (left.reusableAt?.getTime() ?? Number.MAX_SAFE_INTEGER) -
+              (right.reusableAt?.getTime() ?? Number.MAX_SAFE_INTEGER) ||
+            left.transferCode - right.transferCode,
+          );
+        return reusable[0]?.transferCode ?? null;
+      },
       findTicketType: async (id) => (id === this.ticket.id ? this.ticket : null),
       findActiveSalesMemberByReferralCode: async (_eventId, referralCode) =>
         this.activeReferral?.referralCode.toUpperCase() === referralCode
@@ -177,7 +299,19 @@ class MemoryRegistrationRepository implements RegistrationRepository {
       },
       createInvoice: async (invoice) => {
         this.invoices.push(invoice);
-        return { id: `invoice-${++this.nextId}` };
+        const id = `invoice-${++this.nextId}`;
+        if (invoice.transferCode !== null) {
+          this.usedTransferCodes.add(invoice.transferCode);
+          this.transferCodeUsages.push({
+            invoiceId: id,
+            transferCode: invoice.transferCode,
+            status: "pending",
+            paymentVerifiedAt: null,
+            reusableAt: null,
+            releasedAt: null,
+          });
+        }
+        return { id };
       },
       queueInvoiceEmail: async (notification) => {
         this.invoiceNotifications.push({
@@ -193,7 +327,18 @@ class MemoryRegistrationRepository implements RegistrationRepository {
         );
       },
     };
-    return work(transaction);
+    const previousTransaction = this.transactionTail;
+    let releaseTransaction: () => void = () => {};
+    this.transactionTail = new Promise<void>((resolve) => {
+      releaseTransaction = resolve;
+    });
+    return previousTransaction.then(async () => {
+      try {
+        return await work(transaction);
+      } finally {
+        releaseTransaction();
+      }
+    });
   }
 }
 
@@ -203,21 +348,6 @@ test("valid participant registration creates one profile, registration, and answ
     now: NOW,
     registrationNumber: () => "ZAS-2026-UNIQUE001",
   });
-
-  test("a zero-price registration is confirmed and receives one ticket without a payment invoice", async () => {
-    const repository = new MemoryRegistrationRepository();
-    repository.ticket = { ...repository.ticket, priceAmount: "0.00" };
-    const result = await registerParticipant(repository, "zas-summit", validInput(), {
-      now: NOW,
-      registrationNumber: () => "ZAS-2026-FREE00001",
-    });
-
-    assert.equal(result.success, true);
-    assert.deepEqual(repository.issuedTickets, ["registration-2"]);
-    assert.equal(repository.registrations.get("registration-2")?.status, "confirmed");
-    assert.equal(repository.invoices.length, 0);
-  });
-
   assert.deepEqual(result, {
     success: true,
     registrationNumber: "ZAS-2026-UNIQUE001",
@@ -238,6 +368,8 @@ test("valid participant registration creates one profile, registration, and answ
     subtotalAmount: "125000.00",
     discountAmount: "0.00",
     amountDue: "125000.00",
+    transferCode: null,
+    allocatedAt: NOW,
     currency: "IDR",
   }]);
   assert.deepEqual(repository.invoiceNotifications, [{
@@ -248,6 +380,275 @@ test("valid participant registration creates one profile, registration, and answ
   assert.deepEqual(repository.answers.map(({ fieldKey, answer }) => ({ fieldKey, answer })), [
     { fieldKey: "event_goals", answer: "Learn and collaborate" },
   ]);
+});
+
+test("SPS orders receive distinct codes and prioritize codes never used before rotation", async () => {
+  const repository = new MemoryRegistrationRepository();
+  repository.event.slug = "synergy-preneur-summit-2027";
+  for (let code = 1; code < 999; code += 1) {
+    repository.usedTransferCodes.add(code);
+    repository.transferCodeUsages.push({
+      invoiceId: `used-invoice-${code}`,
+      transferCode: code,
+      status: code === 1 ? "paid" : "pending",
+      paymentVerifiedAt: code === 1
+        ? new Date(NOW.getTime() - 14 * 24 * 60 * 60 * 1000)
+        : null,
+      reusableAt: null,
+      releasedAt: null,
+    });
+  }
+  const firstInput = validInput();
+  const secondInput = { ...validInput(), email: "second@example.com" };
+
+  const [first, second] = await Promise.all([
+    registerParticipant(repository, repository.event.slug, firstInput, {
+      now: NOW,
+      registrationNumber: () => "ZAS-2027-SPS001",
+    }),
+    registerParticipant(repository, repository.event.slug, secondInput, {
+      now: NOW,
+      registrationNumber: () => "ZAS-2027-SPS002",
+    }),
+  ]);
+
+  assert.equal(first.success, true);
+  assert.equal(second.success, true);
+  assert.deepEqual(
+    repository.invoices.map(({ transferCode, amountDue }) => ({
+      transferCode,
+      amountDue,
+    })),
+    [
+      { transferCode: 999, amountDue: "125999.00" },
+      { transferCode: 1, amountDue: "125001.00" },
+    ],
+  );
+  assert.equal(
+    repository.transferCodeUsages.filter((usage) => usage.transferCode === 1).length,
+    2,
+  );
+  assert.equal(repository.transferCodeUsages[0]?.releasedAt?.getTime(), NOW.getTime());
+});
+
+test("SPS rotation releases only Paid codes after 14 full days", async () => {
+  const repository = new MemoryRegistrationRepository();
+  repository.event.slug = "synergy-preneur-summit-2027";
+  const verifiedAt = new Date(NOW.getTime() - 14 * 24 * 60 * 60 * 1000 + 1);
+  const statuses: Record<number, string> = {
+    1: "paid",
+    2: "void",
+    3: "expired",
+    4: "payment_submitted",
+    5: "rejected",
+  };
+  for (let code = 1; code <= 999; code += 1) {
+    const status = statuses[code] ?? "pending";
+    repository.usedTransferCodes.add(code);
+    repository.transferCodeUsages.push({
+      invoiceId: `used-invoice-${code}`,
+      transferCode: code,
+      status,
+      paymentVerifiedAt: code === 1 ? verifiedAt : null,
+      reusableAt: code === 1
+        ? new Date(verifiedAt.getTime() + 14 * 24 * 60 * 60 * 1000)
+        : null,
+      releasedAt: null,
+    });
+  }
+
+  const tooEarly = await registerParticipant(
+    repository,
+    repository.event.slug,
+    validInput(),
+    { now: NOW },
+  );
+  assert.equal(tooEarly.success, false);
+  assert.equal(repository.transferCodeUsages[0]?.releasedAt, null);
+
+  repository.transferCodeUsages[0]!.paymentVerifiedAt = new Date(
+    NOW.getTime() - 14 * 24 * 60 * 60 * 1000,
+  );
+  const eligible = await registerParticipant(
+    repository,
+    repository.event.slug,
+    { ...validInput(), email: "eligible@example.com" },
+    { now: NOW },
+  );
+  assert.equal(eligible.success, true);
+  assert.equal(repository.invoices[0]?.transferCode, 1);
+  const releasedUsage = repository.transferCodeUsages.find(
+    (usage) => usage.transferCode === 1 && usage.releasedAt !== null,
+  );
+  assert.equal(releasedUsage?.releasedAt?.getTime(), NOW.getTime());
+  assert.ok(
+    repository.transferCodeUsages
+      .filter((usage) => usage.transferCode >= 2 && usage.transferCode <= 5)
+      .every((usage) => usage.releasedAt === null),
+  );
+  assert.equal(repository.transferCodeUsages.at(-1)?.status, "pending");
+});
+
+test("reusing a transfer code leaves the previous invoice amount and code unchanged", async () => {
+  const repository = new MemoryRegistrationRepository();
+  repository.event.slug = "synergy-preneur-summit-2027";
+  const previousInvoice = {
+    invoiceNumber: "SPS27-OLD-0001",
+    registrationId: "registration-old",
+    unitPriceAmount: "3500000.00",
+    quantity: 1,
+    subtotalAmount: "3500000.00",
+    discountAmount: "0.00",
+    amountDue: "3500127.00",
+    transferCode: 127,
+    allocatedAt: new Date(NOW.getTime() - 30 * 24 * 60 * 60 * 1000),
+    currency: "IDR",
+  };
+  repository.invoices.push(previousInvoice);
+
+  for (let code = 1; code <= 999; code += 1) {
+    repository.usedTransferCodes.add(code);
+    repository.transferCodeUsages.push({
+      invoiceId: `used-invoice-${code}`,
+      transferCode: code,
+      status: code === 127 ? "paid" : "pending",
+      paymentVerifiedAt: code === 127
+        ? new Date(NOW.getTime() - 14 * 24 * 60 * 60 * 1000)
+        : null,
+      reusableAt: code === 127 ? NOW : null,
+      releasedAt: null,
+    });
+  }
+
+  const result = await registerParticipant(
+    repository,
+    repository.event.slug,
+    validInput(),
+    { now: NOW },
+  );
+
+  assert.equal(result.success, true);
+  assert.equal(repository.invoices[0]?.transferCode, 127);
+  assert.equal(repository.invoices[0]?.amountDue, "3500127.00");
+  assert.equal(repository.invoices.at(-1)?.transferCode, 127);
+  assert.equal(repository.invoices.at(-1)?.amountDue, "125127.00");
+});
+
+test("free SPS registrations do not consume a transfer code", async () => {
+  const repository = new MemoryRegistrationRepository();
+  repository.event.slug = "synergy-preneur-summit-2027";
+  repository.ticket = { ...repository.ticket, priceAmount: "0.00" };
+
+  const result = await registerParticipant(
+    repository,
+    repository.event.slug,
+    validInput(),
+    { now: NOW },
+  );
+
+  assert.equal(result.success, true);
+  assert.equal(repository.invoices.length, 0);
+  assert.equal(repository.usedTransferCodes.size, 0);
+});
+
+test("SPS code exhaustion rejects the order before creating participant data", async () => {
+  const repository = new MemoryRegistrationRepository();
+  repository.event.slug = "synergy-preneur-summit-2027";
+  for (let code = 1; code <= 999; code += 1) {
+    repository.usedTransferCodes.add(code);
+    repository.transferCodeUsages.push({
+      invoiceId: `used-invoice-${code}`,
+      transferCode: code,
+      status: "pending",
+      paymentVerifiedAt: null,
+      reusableAt: null,
+      releasedAt: null,
+    });
+  }
+
+  const result = await registerParticipant(
+    repository,
+    repository.event.slug,
+    validInput(),
+    { now: NOW },
+  );
+
+  assert.deepEqual(result, {
+    success: false,
+    reason: "transfer_code_exhausted",
+    error:
+      "Saat ini semua kode unik transfer sedang digunakan atau masih dalam masa tunggu 14 hari. Pesanan belum dibuat; silakan coba lagi nanti.",
+  });
+  assert.equal(repository.createdParticipantProfiles.length, 0);
+  assert.equal(repository.registrations.size, 0);
+});
+
+test("SPS transfer-code uniqueness conflicts retry a bounded number of transactions", async () => {
+  const repository = new MemoryRegistrationRepository();
+  repository.event.slug = "synergy-preneur-summit-2027";
+  let conflictsRemaining = 2;
+  let attempts = 0;
+  const retryingRepository: RegistrationRepository = {
+    async transaction(work) {
+      attempts += 1;
+      if (conflictsRemaining > 0) {
+        conflictsRemaining -= 1;
+        throw {
+          code: "P2002",
+          meta: { target: "invoice_transfer_code_usages_active_code_unique" },
+        };
+      }
+      return repository.transaction(work);
+    },
+  };
+
+  const result = await registerParticipant(
+    retryingRepository,
+    repository.event.slug,
+    validInput(),
+    { now: NOW },
+  );
+
+  assert.equal(result.success, true);
+  assert.equal(attempts, 3);
+  assert.equal(repository.invoices[0]?.transferCode, 1);
+
+  let exhaustedAttempts = 0;
+  const alwaysConflictingRepository: RegistrationRepository = {
+    async transaction() {
+      exhaustedAttempts += 1;
+      throw {
+        code: "P2002",
+        meta: { target: ["invoice_transfer_code_usages_active_code_unique"] },
+      };
+    },
+  };
+  const exhausted = await registerParticipant(
+    alwaysConflictingRepository,
+    repository.event.slug,
+    { ...validInput(), email: "retry-exhausted@example.com" },
+    { now: NOW },
+  );
+  assert.deepEqual(exhausted, {
+    success: false,
+    reason: "transfer_code_conflict",
+    error: "Kode unik transfer belum dapat dialokasikan. Silakan coba kembali.",
+  });
+  assert.equal(exhaustedAttempts, 3);
+});
+
+test("a zero-price registration is confirmed and receives one ticket without a payment invoice", async () => {
+  const repository = new MemoryRegistrationRepository();
+  repository.ticket = { ...repository.ticket, priceAmount: "0.00" };
+  const result = await registerParticipant(repository, "zas-summit", validInput(), {
+    now: NOW,
+    registrationNumber: () => "ZAS-2026-FREE00001",
+  });
+
+  assert.equal(result.success, true);
+  assert.deepEqual(repository.issuedTickets, ["registration-2"]);
+  assert.equal(repository.registrations.get("registration-2")?.status, "confirmed");
+  assert.equal(repository.invoices.length, 0);
 });
 
 test("referral codes are validated before creating participant or registration records", async () => {

@@ -22,6 +22,8 @@ export type PublicRegistrationFormState = {
   invoicePreview?: {
     issuedAt: string;
     amountDue: string;
+    discountedAmount: string;
+    transferCode: number | null;
     currency: string;
     status: string;
     participantName: string;
@@ -73,6 +75,9 @@ export async function submitPublicRegistration(
           select: {
             issuedAt: true,
             amountDue: true,
+            subtotalAmount: true,
+            discountAmount: true,
+            transferCode: true,
             currency: true,
             status: true,
             registration: {
@@ -90,6 +95,10 @@ export async function submitPublicRegistration(
           invoicePreview = {
             issuedAt: invoice.issuedAt.toISOString(),
             amountDue: invoice.amountDue.toFixed(2),
+            discountedAmount: new Prisma.Decimal(invoice.subtotalAmount ?? invoice.amountDue)
+              .minus(invoice.discountAmount ?? 0)
+              .toFixed(2),
+            transferCode: invoice.transferCode,
             currency: invoice.currency,
             status: invoice.status,
             participantName: invoice.registration.participantProfile.fullName,

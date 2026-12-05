@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getPublicEventRegistrationStatus } from "@/lib/public-events/public";
 
 const EVENT_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -22,16 +23,26 @@ export async function GET(request: Request) {
   }
 
   const now = new Date();
+  const event = await prisma.event.findFirst({
+    where: { slug: eventSlug, status: "published" },
+    select: {
+      registrationOpensAt: true,
+      registrationClosesAt: true,
+    },
+  });
+  if (!event) return NextResponse.json({ members: [] }, { headers });
+
+  const registrationStatus = getPublicEventRegistrationStatus(event, now);
+  if (registrationStatus !== "open") {
+    return NextResponse.json({ members: [], registrationStatus }, { headers });
+  }
+
   const members = await prisma.salesMember.findMany({
     where: {
       status: "active",
       event: {
         slug: eventSlug,
         status: "published",
-        AND: [
-          { OR: [{ registrationOpensAt: null }, { registrationOpensAt: { lte: now } }] },
-          { OR: [{ registrationClosesAt: null }, { registrationClosesAt: { gt: now } }] },
-        ],
       },
       OR: [
         { person: { is: { fullName: { startsWith: query, mode: "insensitive" } } } },
@@ -58,5 +69,6 @@ export async function GET(request: Request) {
       referralCode: member.referralCode,
       region: member.region,
     })),
+    registrationStatus,
   }, { headers });
 }

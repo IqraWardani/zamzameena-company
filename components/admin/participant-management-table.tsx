@@ -32,6 +32,8 @@ export type ParticipantManagementRow = {
     legacyNumber: string | null;
     status: string;
     amountDue: string;
+    discountedAmount: string;
+    transferCode: number | null;
     currency: string;
   } | null;
   payment: {
@@ -295,13 +297,30 @@ export function ParticipantManagementTable({
                 <dd>{formatTimestamp(selectedParticipant.registeredAt).date} · {formatTimestamp(selectedParticipant.registeredAt).time}</dd>
               </div>
               <div><dt>Status Pembayaran</dt><dd>{paymentLabel(selectedParticipant.paymentStatus)}</dd></div>
-              <div>
-                <dt>Tagihan</dt>
-                <dd>
-                  {selectedParticipant.invoice?.amountDue ?? selectedParticipant.ticketPrice}{" "}
-                  {selectedParticipant.invoice?.currency ?? selectedParticipant.ticketCurrency}
-                </dd>
-              </div>
+              {selectedParticipant.invoice ? (
+                <>
+                  <div><dt>Status Invoice</dt><dd>{selectedParticipant.invoice.status.replaceAll("_", " ")}</dd></div>
+                  <div>
+                    <dt>Harga setelah diskon</dt>
+                    <dd>{selectedParticipant.invoice.discountedAmount} {selectedParticipant.invoice.currency}</dd>
+                  </div>
+                  {selectedParticipant.invoice.transferCode !== null && (
+                    <div>
+                      <dt>Kode unik transfer</dt>
+                      <dd>{String(selectedParticipant.invoice.transferCode).padStart(3, "0")}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>Total tagihan / transfer</dt>
+                    <dd><strong>{selectedParticipant.invoice.amountDue} {selectedParticipant.invoice.currency}</strong></dd>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <dt>Tagihan</dt>
+                  <dd>{selectedParticipant.ticketPrice} {selectedParticipant.ticketCurrency}</dd>
+                </div>
+              )}
               {selectedParticipant.payment && (
                 <>
                   <div><dt>Status klaim</dt><dd>{selectedParticipant.payment.status}</dd></div>

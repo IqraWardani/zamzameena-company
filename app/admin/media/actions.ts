@@ -1,0 +1,493 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { requireAdminPermission } from "@/lib/admin/authorization";
+import {
+  createMediaCoverObjectKey,
+  createMediaGalleryObjectKey,
+  deleteMediaImageObject,
+  uploadMediaImageObject,
+} from "@/lib/media/storage";
+import {
+  isMediaUuid,
+  MEDIA_PERMISSIONS,
+  validateGalleryImageEntries,
+  validateMediaPostFormData,
+  validateSingleMediaImageEntry,
+  type ValidatedMediaImage,
+} from "@/lib/media/validation";
+
+export type MediaFormActionState = {
+  error?: string;
+  message?: string;
+  fieldErrors?: Record<string, string>;
+};
+
+export type MediaArchiveActionState = {
+  error?: string;
+  message?: string;
+};
+
+async function assertMediaManagePermission(routeLabel: string) {
+  const { session, decision } = await requireAdminPermission(
+    MEDIA_PERMISSIONS.manage,
+    routeLabel,
+  );
+  if (!session) redirect("/admin/login");
+  if (!decision.allowed) redirect("/admin/access-denied");
+  return session;
+}
+
+function isUniqueSlugConflict(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
+  );
+}
+
+async function cleanupUploadedKeys(keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  await Promise.allSettled(keys.map((key) => deleteMediaImageObject(key)));
+}
+
+async function uploadMediaAssets(
+  mediaPostId: string,
+  coverFile: ValidatedMediaImage | null,
+  galleryFiles: ValidatedMediaImage[],
+): Promise<
+  | {
+      coverKey: string | null;
+      galleryKeys: string[];
+      uploadedKeys: string[];
+    }
+  | { error: string }
+> {
+  const uploadedKeys: string[] = [];
+  let coverKey: string | null = null;
+  const galleryKeys: string[] = [];
+
+  try {
+    if (coverFile) {
+      coverKey = createMediaCoverObjectKey(mediaPostId, coverFile.contentType);
+      await uploadMediaImageObject({
+        key: coverKey,
+        bytes: coverFile.bytes,
+        contentType: coverFile.contentType,
+      });
+      uploadedKeys.push(coverKey);
+    }
+
+    for (const file of galleryFiles) {
+      const key = createMediaGalleryObjectKey(mediaPostId, file.contentType);
+      await uploadMediaImageObject({
+        key,
+        bytes: file.bytes,
+        contentType: file.contentType,
+      });
+      uploadedKeys.push(key);
+      galleryKeys.push(key);
+    }
+
+    return { coverKey, galleryKeys, uploadedKeys };
+  } catch (error) {
+    console.error("Failed to upload media assets to storage:", error);
+    await cleanupUploadedKeys(uploadedKeys);
+    return {
+      error: "Gambar gagal diunggah ke storage. Pastikan konfigurasi storage aktif.",
+    };
+  }
+}
+
+export async function createMediaPost(
+  _previousState: MediaFormActionState,
+  formData: FormData,
+): Promise<MediaFormActionState> {
+  const session = await assertMediaManagePermission("/admin/media/new");
+
+  const validation = validateMediaPostFormData(formData);
+  if (!validation.success) {
+    return {
+      error: validation.error,
+      fieldErrors: validation.fieldErrors,
+    };
+  }
+
+  const category = await prisma.mediaCategory.findFirst({
+    where: { id: validation.data.categoryId, isActive: true },
+    select: { id: true },
+  });
+  if (!category) {
+    return {
+      error: "Kategori media tidak ditemukan.",
+      fieldErrors: { categoryId: "Pilih kategori media yang aktif." },
+    };
+  }
+
+  const existingSlug = await prisma.mediaPost.findUnique({
+    where: { slug: validation.data.slug },
+    select: { id: true },
+  });
+  if (existingSlug) {
+    return {
+      error: "Slug media sudah digunakan. Gunakan slug yang berbeda.",
+      fieldErrors: { slug: "Slug sudah digunakan oleh media lain." },
+    };
+  }
+
+  const coverResult = await validateSingleMediaImageEntry(
+    formData.get("coverImage"),
+    "Cover Image",
+  );
+  if ("error" in coverResult) {
+    return {
+      error: coverResult.error,
+      fieldErrors: { coverImage: coverResult.error },
+    };
+  }
+
+  const galleryResult = await validateGalleryImageEntries(
+    formData.getAll("galleryImages"),
+  );
+  if ("error" in galleryResult) {
+    return {
+      error: galleryResult.error,
+      fieldErrors: { galleryImages: galleryResult.error },
+    };
+  }
+
+  const mediaId = randomUUID();
+  const uploadOutcome = await uploadMediaAssets(
+    mediaId,
+    coverResult.file,
+    galleryResult.files,
+  );
+  if ("error" in uploadOutcome) {
+    return { error: uploadOutcome.error };
+  }
+
+  try {
+    await prisma.$transaction(async (transaction) => {
+      await transaction.mediaPost.create({
+        data: {
+          id: mediaId,
+          title: validation.data.title,
+          slug: validation.data.slug,
+          categoryId: validation.data.categoryId,
+          excerpt: validation.data.excerpt,
+          content: validation.data.content,
+          status: validation.data.status,
+          isFeatured: validation.data.isFeatured,
+          publishedAt: validation.data.publishedAt,
+          coverObjectKey: uploadOutcome.coverKey,
+          coverFilename: coverResult.file?.originalFilename ?? null,
+          coverContentType: coverResult.file?.contentType ?? null,
+          coverByteSize: coverResult.file
+            ? BigInt(coverResult.file.bytes.byteLength)
+            : null,
+          createdByAdminUserId: session.id,
+          updatedByAdminUserId: session.id,
+        },
+      });
+
+      if (galleryResult.files.length > 0) {
+        await transaction.mediaGalleryImage.createMany({
+          data: galleryResult.files.map((file, index) => ({
+            mediaPostId: mediaId,
+            objectKey: uploadOutcome.galleryKeys[index],
+            originalFilename: file.originalFilename,
+            contentType: file.contentType,
+            byteSize: BigInt(file.bytes.byteLength),
+            sortOrder: index,
+            uploadedByAdminUserId: session.id,
+          })),
+        });
+      }
+
+      await transaction.auditLog.create({
+        data: {
+          actorAdminUserId: session.id,
+          action: "media_post_created",
+          entityType: "media_post",
+          entityId: mediaId,
+          metadata: {
+            slug: validation.data.slug,
+            status: validation.data.status,
+            isFeatured: validation.data.isFeatured,
+            galleryCount: galleryResult.files.length,
+          },
+        },
+      });
+    });
+  } catch (error) {
+    await cleanupUploadedKeys(uploadOutcome.uploadedKeys);
+    if (isUniqueSlugConflict(error)) {
+      return {
+        error: "Slug media sudah digunakan. Gunakan slug yang berbeda.",
+        fieldErrors: { slug: "Slug sudah digunakan oleh media lain." },
+      };
+    }
+    console.error("Failed to create media post:", error);
+    return { error: "Media belum berhasil disimpan. Silakan coba kembali." };
+  }
+
+  revalidatePath("/admin/media");
+  redirect("/admin/media?notice=created");
+}
+
+export async function updateMediaPost(
+  mediaId: string,
+  _previousState: MediaFormActionState,
+  formData: FormData,
+): Promise<MediaFormActionState> {
+  if (!isMediaUuid(mediaId)) {
+    return { error: "ID media tidak valid." };
+  }
+  const session = await assertMediaManagePermission(`/admin/media/${mediaId}/edit`);
+
+  const existingPost = await prisma.mediaPost.findFirst({
+    where: {
+      id: mediaId,
+      deletedAt: null,
+      status: { not: "archived" },
+    },
+    select: {
+      id: true,
+      coverObjectKey: true,
+      galleryImages: {
+        select: { id: true, objectKey: true, sortOrder: true },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      },
+    },
+  });
+  if (!existingPost) {
+    return { error: "Media tidak ditemukan atau sudah diarsipkan." };
+  }
+
+  const validation = validateMediaPostFormData(formData);
+  if (!validation.success) {
+    return {
+      error: validation.error,
+      fieldErrors: validation.fieldErrors,
+    };
+  }
+
+  const category = await prisma.mediaCategory.findFirst({
+    where: { id: validation.data.categoryId, isActive: true },
+    select: { id: true },
+  });
+  if (!category) {
+    return {
+      error: "Kategori media tidak ditemukan.",
+      fieldErrors: { categoryId: "Pilih kategori media yang aktif." },
+    };
+  }
+
+  const duplicateSlug = await prisma.mediaPost.findFirst({
+    where: { slug: validation.data.slug, id: { not: mediaId } },
+    select: { id: true },
+  });
+  if (duplicateSlug) {
+    return {
+      error: "Slug media sudah digunakan. Gunakan slug yang berbeda.",
+      fieldErrors: { slug: "Slug sudah digunakan oleh media lain." },
+    };
+  }
+
+  const coverResult = await validateSingleMediaImageEntry(
+    formData.get("coverImage"),
+    "Cover Image",
+  );
+  if ("error" in coverResult) {
+    return {
+      error: coverResult.error,
+      fieldErrors: { coverImage: coverResult.error },
+    };
+  }
+
+  const galleryResult = await validateGalleryImageEntries(
+    formData.getAll("galleryImages"),
+  );
+  if ("error" in galleryResult) {
+    return {
+      error: galleryResult.error,
+      fieldErrors: { galleryImages: galleryResult.error },
+    };
+  }
+
+  const removeCover = formData.get("removeCover") === "1";
+  const removeGalleryIds = new Set(
+    formData
+      .getAll("removeGalleryIds")
+      .filter((entry): entry is string => typeof entry === "string" && isMediaUuid(entry)),
+  );
+  const removedGalleryRows = existingPost.galleryImages.filter((item) =>
+    removeGalleryIds.has(item.id),
+  );
+
+  const uploadOutcome = await uploadMediaAssets(
+    mediaId,
+    coverResult.file,
+    galleryResult.files,
+  );
+  if ("error" in uploadOutcome) {
+    return { error: uploadOutcome.error };
+  }
+
+  const maxSortOrder = existingPost.galleryImages.reduce(
+    (max, item) => Math.max(max, item.sortOrder),
+    -1,
+  );
+
+  const keysToCleanAfterSuccess: string[] = [];
+  if (
+    existingPost.coverObjectKey &&
+    (coverResult.file !== null || removeCover)
+  ) {
+    keysToCleanAfterSuccess.push(existingPost.coverObjectKey);
+  }
+  for (const row of removedGalleryRows) {
+    keysToCleanAfterSuccess.push(row.objectKey);
+  }
+
+  try {
+    await prisma.$transaction(async (transaction) => {
+      const coverUpdate = coverResult.file
+        ? {
+            coverObjectKey: uploadOutcome.coverKey,
+            coverFilename: coverResult.file.originalFilename,
+            coverContentType: coverResult.file.contentType,
+            coverByteSize: BigInt(coverResult.file.bytes.byteLength),
+          }
+        : removeCover
+          ? {
+              coverObjectKey: null,
+              coverFilename: null,
+              coverContentType: null,
+              coverByteSize: null,
+            }
+          : {};
+
+      await transaction.mediaPost.update({
+        where: { id: mediaId },
+        data: {
+          title: validation.data.title,
+          slug: validation.data.slug,
+          categoryId: validation.data.categoryId,
+          excerpt: validation.data.excerpt,
+          content: validation.data.content,
+          status: validation.data.status,
+          isFeatured: validation.data.isFeatured,
+          publishedAt: validation.data.publishedAt,
+          updatedByAdminUserId: session.id,
+          ...coverUpdate,
+        },
+      });
+
+      if (removedGalleryRows.length > 0) {
+        await transaction.mediaGalleryImage.deleteMany({
+          where: {
+            mediaPostId: mediaId,
+            id: { in: removedGalleryRows.map((row) => row.id) },
+          },
+        });
+      }
+
+      if (galleryResult.files.length > 0) {
+        await transaction.mediaGalleryImage.createMany({
+          data: galleryResult.files.map((file, index) => ({
+            mediaPostId: mediaId,
+            objectKey: uploadOutcome.galleryKeys[index],
+            originalFilename: file.originalFilename,
+            contentType: file.contentType,
+            byteSize: BigInt(file.bytes.byteLength),
+            sortOrder: maxSortOrder + 1 + index,
+            uploadedByAdminUserId: session.id,
+          })),
+        });
+      }
+
+      await transaction.auditLog.create({
+        data: {
+          actorAdminUserId: session.id,
+          action: "media_post_updated",
+          entityType: "media_post",
+          entityId: mediaId,
+          metadata: {
+            slug: validation.data.slug,
+            status: validation.data.status,
+            isFeatured: validation.data.isFeatured,
+            addedGalleryCount: galleryResult.files.length,
+            removedGalleryCount: removedGalleryRows.length,
+          },
+        },
+      });
+    });
+  } catch (error) {
+    await cleanupUploadedKeys(uploadOutcome.uploadedKeys);
+    if (isUniqueSlugConflict(error)) {
+      return {
+        error: "Slug media sudah digunakan. Gunakan slug yang berbeda.",
+        fieldErrors: { slug: "Slug sudah digunakan oleh media lain." },
+      };
+    }
+    console.error("Failed to update media post:", error);
+    return { error: "Perubahan media belum berhasil disimpan." };
+  }
+
+  await cleanupUploadedKeys(keysToCleanAfterSuccess);
+  revalidatePath("/admin/media");
+  revalidatePath(`/admin/media/${mediaId}/edit`);
+  redirect(`/admin/media/${mediaId}/edit?notice=updated`);
+}
+
+export async function archiveMediaPost(
+  mediaId: string,
+  _previousState: MediaArchiveActionState,
+  _formData?: FormData,
+): Promise<MediaArchiveActionState> {
+  void _formData;
+  if (!isMediaUuid(mediaId)) {
+    return { error: "ID media tidak valid." };
+  }
+  const session = await assertMediaManagePermission("/admin/media");
+
+  const updated = await prisma.$transaction(async (transaction) => {
+    const result = await transaction.mediaPost.updateMany({
+      where: {
+        id: mediaId,
+        deletedAt: null,
+        status: { not: "archived" },
+      },
+      data: {
+        status: "archived",
+        deletedAt: new Date(),
+        isFeatured: false,
+        updatedByAdminUserId: session.id,
+      },
+    });
+    if (result.count === 0) return false;
+
+    await transaction.auditLog.create({
+      data: {
+        actorAdminUserId: session.id,
+        action: "media_post_archived",
+        entityType: "media_post",
+        entityId: mediaId,
+        metadata: {},
+      },
+    });
+    return true;
+  });
+
+  if (!updated) {
+    return { error: "Media tidak ditemukan atau sudah diarsipkan." };
+  }
+
+  revalidatePath("/admin/media");
+  revalidatePath(`/admin/media/${mediaId}/edit`);
+  return { message: "Media berhasil diarsipkan." };
+}

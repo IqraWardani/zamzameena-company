@@ -65,6 +65,7 @@ Some rules require a transaction in the Next.js server layer because they span r
 15. Registration referral attribution snapshots the membership ID and event-specific referral code. Only active memberships for that event can receive new referrals; a database trigger permits later correction only in an explicitly marked transaction, and the admin correction action writes an audit entry.
 16. A commission is earned only during a successful admin payment-approval transaction, for the directly attributed seller and only when a normal-price subtotal exists and amount due is nonzero. A unique partial index permits one earned ledger entry per registration; adjustments are separate records and do not erase earned history.
 17. `sales.read` and `sales.manage` are separate permissions. The `marketing_director` dashboard role is read-only, while a sales-member record with position `director` may receive direct referral attribution. Server-side authorization explicitly denies management actions to the dashboard role.
+18. SPS 2027 paid orders use transfer codes 001–999, and `amount_due` stores the exact transfer total including the code. Each assignment is retained in `invoice_transfer_code_usages`; never-used codes are prioritized, then a code may be released only after 336 hours from admin-verified payment. Pending and rejected invoices remain reserved, and cancelled, void, or expired orders are not released because no safe late-transfer cutoff exists.
 
 ## State transitions
 

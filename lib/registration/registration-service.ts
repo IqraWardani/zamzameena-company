@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import type { SalesPosition } from "@/lib/sales/labels";
 import type { ParticipantRegistrationInput } from "@/lib/registration/validation";
@@ -41,6 +42,7 @@ export interface RegistrationTransaction {
   nextInvoiceSequence(): Promise<bigint>;
   findEventBySlug(slug: string): Promise<EventForRegistration | null>;
   lockEventAvailability(eventId: string): Promise<void>;
+  allocateTransferCode(): Promise<number | null>;
   findTicketType(ticketTypeId: string): Promise<TicketForRegistration | null>;
   findActiveSalesMemberByReferralCode(
     eventId: string,
@@ -83,6 +85,8 @@ export interface RegistrationTransaction {
     subtotalAmount: string;
     discountAmount: string;
     amountDue: string;
+    transferCode: number | null;
+    allocatedAt: Date;
     currency: string;
   }): Promise<{ id: string }>;
   queueInvoiceEmail(input: {
@@ -120,9 +124,14 @@ export type RegistrationResult =
         | "ticket_unavailable"
         | "already_registered"
         | "ticket_sold_out"
-        | "invalid_referral";
+        | "invalid_referral"
+        | "transfer_code_exhausted"
+        | "transfer_code_conflict";
       error: string;
     };
+
+const SPS_2027_EVENT_SLUG = "synergy-preneur-summit-2027";
+const TRANSFER_CODE_ALLOCATION_ATTEMPTS = 3;
 
 export function registrationConfirmationForClient(
   registrationNumber: string,
@@ -166,10 +175,6 @@ function isTicketOnSale(ticket: TicketForRegistration, now: Date): boolean {
   );
 }
 
-function isZeroPrice(priceAmount: string): boolean {
-  return /^0+(?:\.0+)?$/.test(priceAmount);
-}
-
 export async function registerParticipant(
   repository: RegistrationRepository,
   eventSlug: string,
@@ -179,6 +184,62 @@ export async function registerParticipant(
   const now = options.now ?? new Date();
   const newRegistrationNumber = options.registrationNumber ?? (() => createRegistrationNumber(now));
 
+  for (let attempt = 0; attempt < TRANSFER_CODE_ALLOCATION_ATTEMPTS; attempt += 1) {
+    try {
+      return await registerParticipantOnce(
+        repository,
+        eventSlug,
+        input,
+        now,
+        newRegistrationNumber,
+      );
+    } catch (error) {
+      if (!isTransferCodeUniqueConflict(error)) throw error;
+    }
+  }
+
+  return {
+    success: false,
+    reason: "transfer_code_conflict",
+    error: "Kode unik transfer belum dapat dialokasikan. Silakan coba kembali.",
+  };
+}
+
+function isTransferCodeUniqueConflict(error: unknown): boolean {
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    !("code" in error) ||
+    error.code !== "P2002" ||
+    !("meta" in error) ||
+    typeof error.meta !== "object" ||
+    error.meta === null ||
+    !("target" in error.meta)
+  ) {
+    return false;
+  }
+
+  const target = error.meta.target;
+  const targets = typeof target === "string"
+    ? [target]
+    : Array.isArray(target)
+      ? target.filter((value): value is string => typeof value === "string")
+      : [];
+  return targets.some((value) =>
+    value === "transferCode" ||
+    value === "transfer_code" ||
+    value === "invoices_transfer_code_unique" ||
+    value === "invoice_transfer_code_usages_active_code_unique",
+  );
+}
+
+async function registerParticipantOnce(
+  repository: RegistrationRepository,
+  eventSlug: string,
+  input: ParticipantRegistrationInput,
+  now: Date,
+  newRegistrationNumber: () => string,
+): Promise<RegistrationResult> {
   return repository.transaction(async (transaction) => {
     await transaction.lockParticipantEmail(input.email);
 
@@ -222,6 +283,10 @@ export async function registerParticipant(
         error: "That ticket is not available for this event. Choose another ticket.",
       };
     }
+    const subtotalAmount = ticket.priceAmount;
+    const discountAmount = "0.00";
+    const discountedAmount = new Prisma.Decimal(subtotalAmount).minus(discountAmount);
+    const isFreeOrder = discountedAmount.isZero();
 
     const referralCode = input.referralCode?.toUpperCase() ?? null;
     const salesMemberByCode = referralCode
@@ -266,6 +331,21 @@ export async function registerParticipant(
       };
     }
 
+    const needsTransferCode =
+      event.slug === SPS_2027_EVENT_SLUG && !isFreeOrder;
+    const transferCode = needsTransferCode
+      ? await transaction.allocateTransferCode()
+      : null;
+    if (needsTransferCode && transferCode === null) {
+      return {
+        success: false,
+        reason: "transfer_code_exhausted",
+        error:
+          "Saat ini semua kode unik transfer sedang digunakan atau masih dalam masa tunggu 14 hari. Pesanan belum dibuat; silakan coba lagi nanti.",
+      };
+    }
+    const amountDue = discountedAmount.add(transferCode ?? 0).toFixed(2);
+
     const participant =
       existingParticipant ??
       (await transaction.createParticipantProfile({
@@ -287,12 +367,12 @@ export async function registerParticipant(
       ticketTypeId: ticket.id,
       sellerMemberId: salesMember?.id ?? null,
       referralCodeSnapshot: salesMember?.referralCode ?? null,
-      status: isZeroPrice(ticket.priceAmount) ? "confirmed" : "pending_payment",
+      status: isFreeOrder ? "confirmed" : "pending_payment",
     });
     let invoiceNumber: string | null = null;
     let invoiceId: string | null = null;
     let invoiceNotificationId: string | null = null;
-    if (isZeroPrice(ticket.priceAmount)) {
+    if (isFreeOrder) {
       await transaction.issueFreeTicket(registration.id);
     } else {
       const sequence = await transaction.nextInvoiceSequence();
@@ -305,9 +385,11 @@ export async function registerParticipant(
         registrationId: registration.id,
         unitPriceAmount: ticket.priceAmount,
         quantity: 1,
-        subtotalAmount: ticket.priceAmount,
-        discountAmount: "0.00",
-        amountDue: ticket.priceAmount,
+        subtotalAmount,
+        discountAmount,
+        amountDue,
+        transferCode,
+        allocatedAt: now,
         currency: ticket.currency,
       });
       invoiceId = invoice.id;

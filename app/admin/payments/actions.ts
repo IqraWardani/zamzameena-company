@@ -10,6 +10,13 @@ import {
   reviewTargetStatus,
 } from "@/lib/payments/proof-validation";
 import { createInvoiceNumber, getEventYear } from "@/lib/registration/invoice-number";
+import {
+  allocateSpsTransferCode,
+  createInvoiceTransferCodeUsage,
+  getDatabaseTimestamp,
+  updateInvoiceTransferCodeUsage,
+} from "@/lib/registration/transfer-code";
+import { createFallbackInvoice } from "@/lib/registration/fallback-invoice";
 import { prisma } from "@/lib/db";
 import { issueConfirmedTicket } from "@/lib/tickets/ticket-issuance";
 import { prismaTicketIssueTransaction } from "@/lib/tickets/prisma-transaction";
@@ -120,6 +127,7 @@ export async function reviewPayment(
               id: true,
               status: true,
               amountDue: true,
+              transferCode: true,
               registration: {
                 select: {
                   id: true,
@@ -172,7 +180,9 @@ export async function reviewPayment(
         return "amount_mismatch" as const;
       }
 
-      const now = new Date();
+      const now = decision === "approve"
+        ? await getDatabaseTimestamp(transaction)
+        : new Date();
       const targets = reviewTargetStatus(decision);
       const paymentUpdate = await transaction.payment.updateMany({
         where: { id: current.id, status: "submitted" },
@@ -204,6 +214,14 @@ export async function reviewPayment(
       });
       if (invoiceUpdate.count !== 1 || registrationUpdate.count !== 1) {
         throw new Error("Payment review state changed during the transaction.");
+      }
+      if (current.invoice.transferCode !== null) {
+        await updateInvoiceTransferCodeUsage(transaction, {
+          invoiceId: current.invoice.id,
+          transferCode: current.invoice.transferCode,
+          status: targets.invoiceStatus,
+          paymentVerifiedAt: decision === "approve" ? now : null,
+        });
       }
 
       let ticketIssued = false;
@@ -309,7 +327,7 @@ export async function confirmUnclaimedPayment(
           id: true,
           eventId: true,
           status: true,
-          event: { select: { startsAt: true, timezone: true } },
+          event: { select: { slug: true, startsAt: true, timezone: true } },
           ticketType: { select: { priceAmount: true, currency: true } },
           invoices: {
             orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
@@ -319,6 +337,7 @@ export async function confirmUnclaimedPayment(
               status: true,
               amountDue: true,
               currency: true,
+              transferCode: true,
               payments: { select: { status: true } },
             },
           },
@@ -376,40 +395,59 @@ export async function confirmUnclaimedPayment(
       let invoiceNumber: string;
       let invoiceStatus: "pending" | "rejected";
       let amountDue: Prisma.Decimal;
+      let transferCode: number | null;
       if (latestInvoice) {
         invoiceId = latestInvoice.id;
         invoiceNumber = latestInvoice.invoiceNumber;
         invoiceStatus = latestInvoice.status === "rejected" ? "rejected" : "pending";
         amountDue = latestInvoice.amountDue;
+        transferCode = latestInvoice.transferCode;
       } else {
         const [sequence] = await transaction.$queryRaw<{ value: bigint }[]>(
           Prisma.sql`SELECT nextval('public.invoice_number_seq') AS value`,
         );
         if (!sequence) throw new Error("Invoice sequence did not return a value.");
-        const invoice = await transaction.invoice.create({
-          data: {
+        const fallback = await createFallbackInvoice(
+          {
+            allocateTransferCode: () => allocateSpsTransferCode(transaction),
+            createInvoice: (data) =>
+              transaction.invoice.create({
+                data: {
+                  ...data,
+                  unitPriceAmount: new Prisma.Decimal(data.unitPriceAmount),
+                  subtotalAmount: new Prisma.Decimal(data.subtotalAmount),
+                  discountAmount: new Prisma.Decimal(data.discountAmount),
+                  amountDue: new Prisma.Decimal(data.amountDue),
+                  status: "pending",
+                },
+                select: { id: true, invoiceNumber: true, status: true, amountDue: true },
+              }),
+            createInvoiceTransferCodeUsage: (usage) =>
+              createInvoiceTransferCodeUsage(transaction, usage),
+          },
+          {
+            eventSlug: current.event.slug,
             invoiceNumber: createInvoiceNumber(
               getEventYear(current.event.startsAt, current.event.timezone),
               sequence.value,
             ),
             registrationId: current.id,
+            unitPriceAmount: current.ticketType.priceAmount.toString(),
             currency: current.ticketType.currency,
-            unitPriceAmount: current.ticketType.priceAmount,
-            quantity: 1,
-            subtotalAmount: current.ticketType.priceAmount,
-            discountAmount: new Prisma.Decimal(0),
-            amountDue: current.ticketType.priceAmount,
-            status: "pending",
+            getDatabaseTimestamp: () => getDatabaseTimestamp(transaction),
           },
-          select: { id: true, invoiceNumber: true, status: true, amountDue: true },
-        });
-        invoiceId = invoice.id;
-        invoiceNumber = invoice.invoiceNumber;
+        );
+        if (fallback.kind === "transfer_code_unavailable") {
+          return "transfer_code_unavailable" as const;
+        }
+        invoiceId = fallback.invoice.id;
+        invoiceNumber = fallback.invoice.invoiceNumber;
         invoiceStatus = "pending";
-        amountDue = invoice.amountDue;
+        amountDue = new Prisma.Decimal(fallback.amountDue);
+        transferCode = fallback.transferCode;
       }
 
-      const now = new Date();
+      const now = await getDatabaseTimestamp(transaction);
       const invoiceUpdate = await transaction.invoice.updateMany({
         where: { id: invoiceId, status: invoiceStatus },
         data: { status: "paid", paidAt: now },
@@ -420,6 +458,14 @@ export async function confirmUnclaimedPayment(
       });
       if (invoiceUpdate.count !== 1 || registrationUpdate.count !== 1) {
         throw new Error("Payment state changed during manual verification.");
+      }
+      if (transferCode !== null) {
+        await updateInvoiceTransferCodeUsage(transaction, {
+          invoiceId,
+          transferCode,
+          status: "paid",
+          paymentVerifiedAt: now,
+        });
       }
 
       const payment = await transaction.payment.create({
@@ -475,6 +521,10 @@ export async function confirmUnclaimedPayment(
         return { error: "Peserta sudah mengirim bukti. Gunakan proses review untuk memeriksa klaim tersebut." };
       case "invalid_state":
         return { error: "Pendaftaran tidak memenuhi syarat untuk konfirmasi pembayaran manual." };
+      case "transfer_code_unavailable":
+        return {
+          error: "Kode unik transfer SPS 2027 belum tersedia. Konfirmasi pembayaran belum dilakukan; silakan coba kembali nanti.",
+        };
       case "confirmed":
         revalidatePath("/admin/payments");
         revalidatePath("/admin/invitations");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { canAccessPaymentProof } from "../lib/payments/document-access";
+import { createFallbackInvoice } from "../lib/registration/fallback-invoice";
 import {
   getPaymentClaimDisposition,
   isPaymentAmountEqual,
@@ -9,6 +10,68 @@ import {
   reviewTargetStatus,
   validatePaymentProof,
 } from "../lib/payments/proof-validation";
+
+test("admin missing-invoice fallback includes a code before manual payment confirmation", async () => {
+  const createdInvoices: Array<Record<string, unknown>> = [];
+  const transferCodeUsages: Array<Record<string, unknown>> = [];
+  const result = await createFallbackInvoice(
+    {
+      allocateTransferCode: async () => 42,
+      createInvoice: async (data) => {
+        createdInvoices.push(data);
+        return { id: "invoice-fallback-admin", ...data };
+      },
+      createInvoiceTransferCodeUsage: async (usage) => {
+        transferCodeUsages.push(usage);
+      },
+    },
+    {
+      eventSlug: "synergy-preneur-summit-2027",
+      invoiceNumber: "SPS27-FALLBACK-002",
+      registrationId: "registration-fallback-admin",
+      unitPriceAmount: "3500000.00",
+      currency: "IDR",
+      getDatabaseTimestamp: async () => new Date("2026-12-05T00:00:00.000Z"),
+    },
+  );
+
+  assert.equal(result.kind, "created");
+  if (result.kind !== "created") return;
+  assert.equal(result.transferCode, 42);
+  assert.equal(result.amountDue, "3500042.00");
+  assert.equal(createdInvoices.length, 1);
+  assert.equal(createdInvoices[0]?.transferCode, 42);
+  assert.deepEqual(transferCodeUsages, [{
+    invoiceId: "invoice-fallback-admin",
+    transferCode: 42,
+    allocatedAt: new Date("2026-12-05T00:00:00.000Z"),
+  }]);
+});
+
+test("admin missing-invoice fallback stops without creating an invoice when SPS codes are unavailable", async () => {
+  let createdInvoices = 0;
+  const result = await createFallbackInvoice(
+    {
+      allocateTransferCode: async () => null,
+      createInvoice: async () => {
+        createdInvoices += 1;
+        return { id: "unexpected-invoice" };
+      },
+      createInvoiceTransferCodeUsage: async () => {},
+    },
+    {
+      eventSlug: "synergy-preneur-summit-2027",
+      invoiceNumber: "SPS27-FALLBACK-003",
+      registrationId: "registration-fallback-exhausted",
+      unitPriceAmount: "3500000.00",
+      currency: "IDR",
+      getDatabaseTimestamp: async () => new Date("2026-12-05T00:00:00.000Z"),
+    },
+  );
+
+  assert.deepEqual(result, { kind: "transfer_code_unavailable" });
+  assert.equal(createdInvoices, 0);
+});
 
 function documentAccess(overrides: Partial<Parameters<typeof canAccessPaymentProof>[0]> = {}) {
   return {

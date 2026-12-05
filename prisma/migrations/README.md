@@ -50,3 +50,15 @@ active `arm` (max 5 per ARM), and `sales` requires an active `branch_manager` (m
 per Kepala Cabang). Existing tables, member IDs, referral codes, and registrations are
 preserved untouched. Take and verify a database backup before applying outside a
 disposable local development database.
+
+`20261205_0009_sps_transfer_unique_code` adds a nullable 001–999 transfer code to
+invoices and a database range check. Its invoice-wide unique index is removed by
+the follow-up rotation migration.
+
+`20261206_0010_sps_transfer_code_rotation` backfills transfer-code usage history,
+replaces invoice-wide uniqueness with a unique index for currently reserved codes,
+and preserves every prior invoice assignment. New, never-used codes are prioritized.
+A Paid code is released only after 336 hours from admin verification; Pending,
+rejected, cancelled, void, and expired codes remain reserved. Neither migration has been
+applied by this code change; apply and test them only in a verified disposable or
+staging PostgreSQL database before deployment.

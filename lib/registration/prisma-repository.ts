@@ -9,6 +9,10 @@ import type {
 } from "@/lib/registration/registration-service";
 import { issueConfirmedTicket } from "@/lib/tickets/ticket-issuance";
 import { prismaTicketIssueTransaction } from "@/lib/tickets/prisma-transaction";
+import {
+  allocateSpsTransferCode,
+  createInvoiceTransferCodeUsage,
+} from "@/lib/registration/transfer-code";
 
 export const prismaRegistrationRepository: RegistrationRepository = {
   transaction<T>(
@@ -47,6 +51,9 @@ export const prismaRegistrationRepository: RegistrationRepository = {
           await transaction.$queryRaw(
             Prisma.sql`SELECT id FROM events WHERE id = ${eventId}::uuid FOR UPDATE`,
           );
+        },
+        async allocateTransferCode() {
+          return allocateSpsTransferCode(transaction);
         },
         async findTicketType(ticketTypeId) {
           const ticket = await transaction.ticketType.findUnique({
@@ -197,7 +204,7 @@ export const prismaRegistrationRepository: RegistrationRepository = {
           );
         },
         async createInvoice(input) {
-          return transaction.invoice.create({
+          const invoice = await transaction.invoice.create({
             data: {
               invoiceNumber: input.invoiceNumber,
               registrationId: input.registrationId,
@@ -206,11 +213,20 @@ export const prismaRegistrationRepository: RegistrationRepository = {
               subtotalAmount: new Prisma.Decimal(input.subtotalAmount),
               discountAmount: new Prisma.Decimal(input.discountAmount),
               amountDue: new Prisma.Decimal(input.amountDue),
+              transferCode: input.transferCode,
               currency: input.currency,
               status: "pending",
             },
             select: { id: true },
           });
+          if (input.transferCode !== null) {
+            await createInvoiceTransferCodeUsage(transaction, {
+              invoiceId: invoice.id,
+              transferCode: input.transferCode,
+              allocatedAt: input.allocatedAt,
+            });
+          }
+          return invoice;
         },
         async queueInvoiceEmail(input) {
           return transaction.notificationDelivery.create({

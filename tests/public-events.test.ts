@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import {
   getPublicEventBySlug,
   getPublicEventPath,
+  getPublicEventRegistrationStatus,
   listPublicEvents,
   type PublicEventRepository,
 } from "@/lib/public-events/public";
@@ -186,6 +187,39 @@ test("ticket data is hidden while registration is not open", async () => {
 
   assert.equal(result?.registrationStatus, "upcoming");
   assert.deepEqual(result?.ticketTypes, []);
+});
+
+test("public registration status uses the same open, upcoming, and closed boundaries", () => {
+  assert.equal(
+    getPublicEventRegistrationStatus(
+      {
+        registrationOpensAt: new Date("2027-01-02T00:00:00.000Z"),
+        registrationClosesAt: new Date("2027-02-01T00:00:00.000Z"),
+      },
+      now,
+    ),
+    "upcoming",
+  );
+  assert.equal(
+    getPublicEventRegistrationStatus(
+      {
+        registrationOpensAt: now,
+        registrationClosesAt: new Date("2027-02-01T00:00:00.000Z"),
+      },
+      now,
+    ),
+    "open",
+  );
+  assert.equal(
+    getPublicEventRegistrationStatus(
+      {
+        registrationOpensAt: null,
+        registrationClosesAt: now,
+      },
+      now,
+    ),
+    "closed",
+  );
 });
 
 test("event and ticket CTAs resolve to the matching public routes", () => {

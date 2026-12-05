@@ -31,12 +31,28 @@ type ReferralCandidate = {
   id: string;
   fullName: string;
   position: SalesPosition;
-};
-
-type ReferralIdentity = ReferralCandidate & {
-  memberId: string;
   referralCode: string;
 };
+
+type ReferralIdentity = {
+  memberId: string;
+  fullName: string;
+  position: SalesPosition;
+  referralCode: string;
+};
+
+type RegistrationWindowStatus = "open" | "upcoming" | "closed";
+
+type ReferralSearchResponse = {
+  members: ReferralCandidate[];
+  registrationStatus?: RegistrationWindowStatus;
+};
+
+type ReferralValidationResult =
+  | { kind: "valid"; identity: ReferralIdentity }
+  | { kind: "invalid" }
+  | { kind: "registration-unavailable"; status: "upcoming" | "closed" }
+  | { kind: "service-error" };
 
 const EMPTY_VALUES: ParticipantValues = {
   fullName: "",
@@ -53,11 +69,23 @@ function isSalesPosition(value: unknown): value is SalesPosition {
 }
 
 function isReferralCandidate(value: unknown): value is ReferralCandidate {
-  return typeof value === "object" && value !== null && "id" in value && typeof value.id === "string" && "fullName" in value && typeof value.fullName === "string" && "position" in value && isSalesPosition(value.position);
+  return typeof value === "object" && value !== null && "id" in value && typeof value.id === "string" && "fullName" in value && typeof value.fullName === "string" && "position" in value && isSalesPosition(value.position) && "referralCode" in value && typeof value.referralCode === "string";
 }
 
-function isReferralSearchResponse(value: unknown): value is { members: ReferralCandidate[] } {
-  return typeof value === "object" && value !== null && "members" in value && Array.isArray(value.members) && value.members.every(isReferralCandidate);
+function isRegistrationWindowStatus(value: unknown): value is RegistrationWindowStatus {
+  return value === "open" || value === "upcoming" || value === "closed";
+}
+
+function isReferralSearchResponse(value: unknown): value is ReferralSearchResponse {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "members" in value &&
+    Array.isArray(value.members) &&
+    value.members.every(isReferralCandidate) &&
+    (!("registrationStatus" in value) ||
+      isRegistrationWindowStatus(value.registrationStatus))
+  );
 }
 
 function isReferralIdentity(value: unknown): value is ReferralIdentity {
@@ -75,6 +103,69 @@ function isReferralIdentity(value: unknown): value is ReferralIdentity {
     "position" in value &&
     isSalesPosition(value.position)
   );
+}
+
+async function fetchReferralIdentity(
+  eventSlug: string,
+  code: string,
+  signal?: AbortSignal,
+): Promise<ReferralValidationResult> {
+  const params = new URLSearchParams({ eventSlug, code });
+  const response = await fetch(`/api/referrals/validate?${params.toString()}`, {
+    cache: "no-store",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  if (response.status >= 500) return { kind: "service-error" };
+  const result: unknown = await response.json();
+  if (
+    typeof result === "object" &&
+    result !== null &&
+    "registrationStatus" in result &&
+    (result.registrationStatus === "upcoming" ||
+      result.registrationStatus === "closed")
+  ) {
+    return {
+      kind: "registration-unavailable",
+      status: result.registrationStatus,
+    };
+  }
+  if (!response.ok) {
+    if (
+      response.status === 400 &&
+      typeof result === "object" &&
+      result !== null &&
+      "valid" in result &&
+      result.valid === false
+    ) {
+      return { kind: "invalid" };
+    }
+    return { kind: "service-error" };
+  }
+  if (isReferralIdentity(result)) return { kind: "valid", identity: result };
+  if (
+    typeof result === "object" &&
+    result !== null &&
+    "valid" in result &&
+    result.valid === false
+  ) {
+    return { kind: "invalid" };
+  }
+  return { kind: "service-error" };
+}
+
+function registrationWindowMessage(status: "upcoming" | "closed"): string {
+  return status === "upcoming"
+    ? "Pendaftaran event belum dibuka. Referral dapat digunakan setelah pendaftaran dibuka."
+    : "Pendaftaran event sudah ditutup. Referral tidak dapat digunakan untuk order ini.";
+}
+
+function invalidReferralMessage(): string {
+  return "Kode referral tidak terdaftar atau pemiliknya tidak aktif untuk event ini. Periksa kembali kodenya.";
+}
+
+function referralServiceErrorMessage(): string {
+  return "Layanan validasi referral sedang mengalami gangguan. Silakan coba lagi.";
 }
 
 function referralPositionLabel(position: SalesPosition): string {
@@ -116,9 +207,13 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
   const [validatedReferral, setValidatedReferral] = useState<ReferralIdentity | null>(null);
   const [referralValidationPending, setReferralValidationPending] = useState(Boolean(initialReferralCode));
   const [referralError, setReferralError] = useState("");
+  const [smartSearchHasSearched, setSmartSearchHasSearched] = useState(false);
+  const [smartSearchRetryKey, setSmartSearchRetryKey] = useState(0);
   const submissionInProgress = useRef(false);
   const sellerSearchSequence = useRef(0);
+  const referralValidationSequence = useRef(0);
   const initialReferralOverridden = useRef(false);
+  const usesSmartReferralSearch = eventSlug === "synergy-preneur-summit-2027";
   const price = formatPrice(ticket.priceAmount, ticket.currency);
   const isFree = Number(ticket.priceAmount) === 0;
 
@@ -126,36 +221,166 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
     if (!initialReferralCode) return;
 
     const controller = new AbortController();
-    const params = new URLSearchParams({
-      eventSlug,
-      code: initialReferralCode,
-    });
-
-    void fetch(`/api/referrals/validate?${params.toString()}`, {
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        const result: unknown = await response.json();
-        if (!response.ok || !isReferralIdentity(result)) {
-          if (!initialReferralOverridden.current) {
-            setReferralError("Kode referral dari link tidak terdaftar atau pemiliknya tidak aktif untuk event ini.");
+    void fetchReferralIdentity(eventSlug, initialReferralCode, controller.signal)
+      .then((result) => {
+        if (initialReferralOverridden.current) return;
+        if (result.kind === "valid") {
+          setValidatedReferral(result.identity);
+        } else if (result.kind === "service-error") {
+          if (usesSmartReferralSearch) {
+            setSellerSearchError(referralServiceErrorMessage());
+          } else {
+            setReferralError(referralServiceErrorMessage());
           }
-          return;
+        } else if (result.kind === "registration-unavailable") {
+          setReferralError(registrationWindowMessage(result.status));
+        } else {
+          setReferralError(invalidReferralMessage());
         }
-        if (!initialReferralOverridden.current) setValidatedReferral(result);
       })
       .catch(() => {
         if (!controller.signal.aborted && !initialReferralOverridden.current) {
-          setReferralError("Kode referral dari link belum dapat divalidasi. Periksa koneksi lalu coba kembali.");
+          if (usesSmartReferralSearch) {
+            setSellerSearchError(referralServiceErrorMessage());
+          } else {
+            setReferralError(referralServiceErrorMessage());
+          }
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setReferralValidationPending(false);
+        if (
+          !controller.signal.aborted &&
+          !initialReferralOverridden.current
+        ) {
+          setReferralValidationPending(false);
+        }
       });
 
     return () => controller.abort();
-  }, [eventSlug, initialReferralCode]);
+  }, [eventSlug, initialReferralCode, usesSmartReferralSearch]);
+
+  useEffect(() => {
+    if (!usesSmartReferralSearch) return;
+
+    const query = referralCode.trim();
+    if (
+      query.length < 2 ||
+      selectedSeller ||
+      (initialReferralCode && !initialReferralOverridden.current) ||
+      (validatedReferral &&
+        validatedReferral.referralCode.toUpperCase() === query.toUpperCase())
+    ) {
+      return;
+    }
+
+    const sequence = ++sellerSearchSequence.current;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        setSellerSearchPending(true);
+        setSellerSearchError("");
+        setReferralError("");
+
+        try {
+          const params = new URLSearchParams({ eventSlug, q: query });
+          const response = await fetch(`/api/referrals/search?${params.toString()}`, {
+            cache: "no-store",
+            headers: { Accept: "application/json" },
+          });
+          if (!response.ok) {
+            throw new Error("Pencarian PIC / Tim Referral tidak dapat dilakukan.");
+          }
+          const result: unknown = await response.json();
+          if (!isReferralSearchResponse(result)) {
+            throw new Error("Data hasil pencarian referral tidak dapat dibaca.");
+          }
+          if (sequence !== sellerSearchSequence.current) return;
+          if (
+            result.registrationStatus === "upcoming" ||
+            result.registrationStatus === "closed"
+          ) {
+            setSellerCandidates([]);
+            setReferralError(
+              registrationWindowMessage(result.registrationStatus),
+            );
+            setSmartSearchHasSearched(true);
+            return;
+          }
+
+          const members = result.members;
+          const exactCodeMatch = members.find(
+            (member) => member.referralCode.toUpperCase() === query.toUpperCase(),
+          );
+          const mayBeCode = /[-_0-9]/.test(query);
+          if (exactCodeMatch || (mayBeCode && members.length === 0)) {
+            setReferralValidationPending(true);
+            try {
+              const identity = await fetchReferralIdentity(
+                eventSlug,
+                exactCodeMatch?.referralCode ?? query.toUpperCase(),
+              );
+              if (sequence !== sellerSearchSequence.current) return;
+              if (identity.kind === "valid") {
+                setValidatedReferral(identity.identity);
+                setSellerCandidates([]);
+              } else if (identity.kind === "registration-unavailable") {
+                setReferralError(
+                  registrationWindowMessage(identity.status),
+                );
+                setSellerCandidates([]);
+              } else if (identity.kind === "service-error") {
+                setSellerSearchError(referralServiceErrorMessage());
+                setSellerCandidates([]);
+              } else if (exactCodeMatch || members.length === 0) {
+                setReferralError(invalidReferralMessage());
+                setSellerCandidates([]);
+              } else {
+                setSellerCandidates(members);
+              }
+            } catch {
+              if (sequence === sellerSearchSequence.current) {
+                setSellerSearchError(referralServiceErrorMessage());
+                setSellerCandidates([]);
+              }
+            } finally {
+              if (sequence === sellerSearchSequence.current) {
+                setReferralValidationPending(false);
+              }
+            }
+          } else {
+            setSellerCandidates(members);
+          }
+          if (sequence === sellerSearchSequence.current) {
+            setSmartSearchHasSearched(true);
+          }
+        } catch {
+          if (sequence === sellerSearchSequence.current) {
+            setSellerCandidates([]);
+            setSellerSearchError("Pencarian PIC / Tim Referral atau kode referral belum dapat dilakukan. Periksa koneksi lalu coba kembali.");
+            setSmartSearchHasSearched(true);
+          }
+        } finally {
+          if (sequence === sellerSearchSequence.current) {
+            setSellerSearchPending(false);
+          }
+        }
+      })();
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (sequence === sellerSearchSequence.current) {
+        sellerSearchSequence.current += 1;
+      }
+    };
+  }, [
+    eventSlug,
+    initialReferralCode,
+    referralCode,
+    selectedSeller,
+    smartSearchRetryKey,
+    usesSmartReferralSearch,
+    validatedReferral,
+  ]);
 
   function updateValue(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) {
     const { name, value } = event.currentTarget;
@@ -164,6 +389,7 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
 
   function changeReferralMethod(method: "seller" | "code") {
     sellerSearchSequence.current += 1;
+    referralValidationSequence.current += 1;
     initialReferralOverridden.current = true;
     setReferralMethod(method);
     setSellerQuery("");
@@ -228,37 +454,75 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
       return;
     }
 
+    const sequence = ++referralValidationSequence.current;
     setReferralValidationPending(true);
     setReferralError("");
-    setValidatedReferral(null);
+    setSellerSearchError("");
     try {
-      const params = new URLSearchParams({ eventSlug, code: normalizedCode });
-      const response = await fetch(`/api/referrals/validate?${params.toString()}`, {
-        headers: { Accept: "application/json" },
-      });
-      const result: unknown = await response.json();
-      if (!response.ok || !isReferralIdentity(result)) {
-        setReferralError("Kode referral tidak terdaftar atau pemiliknya tidak aktif untuk event ini. Periksa kembali kodenya.");
-        return;
+      const result = await fetchReferralIdentity(eventSlug, normalizedCode);
+      if (sequence !== referralValidationSequence.current) return;
+      if (result.kind === "valid") {
+        setValidatedReferral(result.identity);
+      } else if (result.kind === "registration-unavailable") {
+        setValidatedReferral(null);
+        setReferralError(registrationWindowMessage(result.status));
+      } else if (result.kind === "service-error") {
+        if (usesSmartReferralSearch) {
+          setSellerSearchError(referralServiceErrorMessage());
+        } else {
+          setReferralError(referralServiceErrorMessage());
+        }
+      } else {
+        setValidatedReferral(null);
+        setReferralError(invalidReferralMessage());
       }
-      setValidatedReferral(result);
     } catch {
-      setReferralError("Kode referral belum dapat divalidasi. Periksa koneksi lalu coba kembali.");
+      if (sequence === referralValidationSequence.current) {
+        if (usesSmartReferralSearch) {
+          setSellerSearchError(referralServiceErrorMessage());
+        } else {
+          setReferralError(referralServiceErrorMessage());
+        }
+      }
     } finally {
-      setReferralValidationPending(false);
+      if (sequence === referralValidationSequence.current) {
+        setReferralValidationPending(false);
+      }
     }
+  }
+
+  function retrySmartReferralLookup() {
+    setSellerSearchError("");
+    setReferralError("");
+    setSmartSearchHasSearched(false);
+    if (initialReferralCode && !initialReferralOverridden.current) {
+      void validateReferralCode();
+      return;
+    }
+    setSmartSearchRetryKey((current) => current + 1);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submissionInProgress.current) return;
-    if (referralMethod === "seller" && !selectedSeller) {
-      setReferralError("Pilih nama PIC / Tim Referral aktif yang mereferensikan Anda.");
-      return;
-    }
-    if (referralMethod === "code" && (!validatedReferral || validatedReferral.referralCode.toUpperCase() !== referralCode.trim().toUpperCase())) {
-      setReferralError("Gunakan kode referral yang valid sebelum melanjutkan.");
-      return;
+    if (usesSmartReferralSearch) {
+      const hasSelectedSeller = Boolean(selectedSeller);
+      const hasValidatedCode =
+        Boolean(validatedReferral) &&
+        validatedReferral?.referralCode.toUpperCase() === referralCode.trim().toUpperCase();
+      if (!hasSelectedSeller && !hasValidatedCode) {
+        setReferralError("Pilih PIC / Tim Referral dari hasil pencarian atau masukkan kode referral yang valid sebelum melanjutkan.");
+        return;
+      }
+    } else {
+      if (referralMethod === "seller" && !selectedSeller) {
+        setReferralError("Pilih nama PIC / Tim Referral aktif yang mereferensikan Anda.");
+        return;
+      }
+      if (referralMethod === "code" && (!validatedReferral || validatedReferral.referralCode.toUpperCase() !== referralCode.trim().toUpperCase())) {
+        setReferralError("Gunakan kode referral yang valid sebelum melanjutkan.");
+        return;
+      }
     }
     submissionInProgress.current = true;
     setPending(true);
@@ -314,7 +578,10 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
           ) : (
             <>
               <p className="zas-event-order-disclaimer">Invoice bernomor unik dibuat oleh server setelah registrasi berhasil. Nomor invoice tidak dapat dipilih atau diubah oleh peserta.</p>
-              <form className="zas-event-order-form" onSubmit={handleSubmit}>
+              <form
+                className={`zas-event-order-form${usesSmartReferralSearch ? " zas-event-order-form-sps" : ""}`}
+                onSubmit={handleSubmit}
+              >
                 {state.error && (
                   <p className="zas-event-form-error" role="alert">
                     {state.error}
@@ -353,24 +620,51 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                 </div>
                 <section aria-labelledby="event-order-referral-heading" className="zas-event-referral-section">
                   <div className="zas-event-referral-heading">
-                    <h3 id="event-order-referral-heading">Informasi Referral</h3>
-                    <p>Pilih salah satu cara untuk mengidentifikasi PIC / Tim Referral yang mereferensikan Anda.</p>
+                    <h3 id="event-order-referral-heading">
+                      {usesSmartReferralSearch ? (
+                        <>
+                          Informasi Referral<span aria-hidden="true" style={{ color: "#ffb4a9", fontWeight: 700 }}>*</span>
+                        </>
+                      ) : "Informasi Referral"}
+                    </h3>
+                    <p>
+                      {usesSmartReferralSearch
+                        ? "Cari PIC / Tim Referral atau validasi kode referral untuk mengidentifikasi sumber referral Anda."
+                        : "Pilih salah satu cara untuk mengidentifikasi PIC / Tim Referral yang mereferensikan Anda."}
+                    </p>
                   </div>
-                  <div aria-label="Metode referral" className="zas-event-referral-methods">
-                    <button aria-pressed={referralMethod === "seller"} className={referralMethod === "seller" ? "is-selected" : ""} onClick={() => changeReferralMethod("seller")} type="button">
-                      Pilih Nama PIC / Tim Referral
-                    </button>
-                    <button aria-pressed={referralMethod === "code"} className={referralMethod === "code" ? "is-selected" : ""} onClick={() => changeReferralMethod("code")} type="button">
-                      Gunakan Kode Referral
-                    </button>
-                  </div>
-                  {referralMethod === "seller" ? (
+                  {usesSmartReferralSearch ? (
                     <div className="zas-event-referral-panel">
-                      <label htmlFor="event-order-seller-search">Cari nama PIC / Tim Referral</label>
-                      <input autoComplete="off" id="event-order-seller-search" maxLength={80} onChange={(event) => void searchSellers(event.currentTarget.value)} placeholder="Ketik minimal 2 karakter nama PIC / Tim Referral" value={sellerQuery} />
-                      {sellerSearchPending && (
+                      <input
+                        aria-labelledby="event-order-referral-heading"
+                        aria-describedby="event-order-referral-help"
+                        aria-required="true"
+                        autoComplete="off"
+                        id="event-order-referral-search"
+                        maxLength={80}
+                        onChange={(event) => {
+                          initialReferralOverridden.current = true;
+                          sellerSearchSequence.current += 1;
+                          referralValidationSequence.current += 1;
+                          setReferralCode(event.currentTarget.value);
+                          setSellerCandidates([]);
+                          setSelectedSeller(null);
+                          setSellerSearchPending(false);
+                          setSellerSearchError("");
+                          setValidatedReferral(null);
+                          setReferralValidationPending(false);
+                          setReferralError("");
+                          setSmartSearchHasSearched(false);
+                        }}
+                        placeholder="Masukkan nama PIC, Tim Referral, atau Kode Referral"
+                        value={referralCode}
+                      />
+                      <p className="zas-event-referral-feedback" id="event-order-referral-help">
+                        Contoh: Ahmad atau ARM-SPS-001
+                      </p>
+                      {(sellerSearchPending || referralValidationPending) && (
                         <p className="zas-event-referral-feedback" role="status">
-                          Mencari anggota aktif...
+                          {referralValidationPending ? "Memeriksa kode referral..." : "Mencari PIC / Tim Referral..."}
                         </p>
                       )}
                       {sellerSearchError && (
@@ -378,58 +672,59 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                           {sellerSearchError}
                         </p>
                       )}
-                      {sellerCandidates.length > 0 && !selectedSeller && (
-                        <ul aria-label="Daftar anggota aktif" className="zas-event-referral-options">
+                      {sellerSearchError && (
+                        <button
+                          className="zas-event-referral-use"
+                          onClick={retrySmartReferralLookup}
+                          type="button"
+                        >
+                          Coba lagi
+                        </button>
+                      )}
+                      {sellerCandidates.length > 0 && !selectedSeller && !validatedReferral && (
+                        <ul aria-label="Hasil pencarian PIC / Tim Referral" className="zas-event-referral-options">
                           {sellerCandidates.map((member) => (
                             <li key={member.id}>
                               <button
                                 onClick={() => {
                                   sellerSearchSequence.current += 1;
+                                  setReferralCode(member.fullName);
                                   setSelectedSeller(member);
                                   setSellerCandidates([]);
+                                  setSellerSearchPending(false);
+                                  setSellerSearchError("");
                                   setReferralError("");
                                 }}
                                 type="button"
                               >
                                 <strong>{member.fullName}</strong>
-                                <span>{referralPositionLabel(member.position)}</span>
+                                <span>
+                                  {referralPositionLabel(member.position)} · {member.referralCode}
+                                </span>
                               </button>
                             </li>
                           ))}
                         </ul>
                       )}
-                      {!sellerSearchPending && !sellerSearchError && sellerQuery.trim().length >= 2 && sellerCandidates.length === 0 && !selectedSeller && (
-                        <p className="zas-event-referral-feedback">Tidak ditemukan anggota aktif yang dapat menerima referral.</p>
-                      )}
+                      {smartSearchHasSearched &&
+                        !sellerSearchPending &&
+                        !sellerSearchError &&
+                        !referralError &&
+                        sellerCandidates.length === 0 &&
+                        !selectedSeller &&
+                        !validatedReferral && (
+                          <p className="zas-event-referral-feedback">
+                            Tidak ditemukan PIC / Tim Referral atau kode referral yang cocok. Periksa kembali ejaan atau kodenya.
+                          </p>
+                        )}
                       {selectedSeller && (
                         <p className="zas-event-referral-confirmation" role="status">
                           <strong>{selectedSeller.fullName}</strong>
-                          <span>{referralPositionLabel(selectedSeller.position)}</span>
+                          <span>
+                            {referralPositionLabel(selectedSeller.position)} · {selectedSeller.referralCode}
+                          </span>
                         </p>
                       )}
-                    </div>
-                  ) : (
-                    <div className="zas-event-referral-panel">
-                      <label htmlFor="event-order-referral-code">Kode referral</label>
-                      <div className="zas-event-referral-code-row">
-                        <input
-                          autoComplete="off"
-                          id="event-order-referral-code"
-                          maxLength={40}
-                          onChange={(event) => {
-                            initialReferralOverridden.current = true;
-                            setReferralCode(event.currentTarget.value);
-                            setValidatedReferral(null);
-                            setReferralValidationPending(false);
-                            setReferralError("");
-                          }}
-                          placeholder="Contoh: ARM-SPS-001"
-                          value={referralCode}
-                        />
-                        <button className="zas-event-referral-use" disabled={referralValidationPending} onClick={() => void validateReferralCode()} type="button">
-                          {referralValidationPending ? "Memeriksa..." : "Gunakan"}
-                        </button>
-                      </div>
                       {validatedReferral && (
                         <p className="zas-event-referral-confirmation" role="status">
                           <strong>Kode valid · {validatedReferral.fullName}</strong>
@@ -439,21 +734,121 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                         </p>
                       )}
                     </div>
+                  ) : (
+                    <>
+                      <div aria-label="Metode referral" className="zas-event-referral-methods">
+                        <button aria-pressed={referralMethod === "seller"} className={referralMethod === "seller" ? "is-selected" : ""} onClick={() => changeReferralMethod("seller")} type="button">
+                          Pilih Nama PIC / Tim Referral
+                        </button>
+                        <button aria-pressed={referralMethod === "code"} className={referralMethod === "code" ? "is-selected" : ""} onClick={() => changeReferralMethod("code")} type="button">
+                          Gunakan Kode Referral
+                        </button>
+                      </div>
+                      {referralMethod === "seller" ? (
+                        <div className="zas-event-referral-panel">
+                          <label htmlFor="event-order-seller-search">Cari nama PIC / Tim Referral</label>
+                          <input autoComplete="off" id="event-order-seller-search" maxLength={80} onChange={(event) => void searchSellers(event.currentTarget.value)} placeholder="Ketik minimal 2 karakter nama PIC / Tim Referral" value={sellerQuery} />
+                          {sellerSearchPending && (
+                            <p className="zas-event-referral-feedback" role="status">
+                              Mencari anggota aktif...
+                            </p>
+                          )}
+                          {sellerSearchError && (
+                            <p className="zas-event-referral-error" role="alert">
+                              {sellerSearchError}
+                            </p>
+                          )}
+                          {sellerCandidates.length > 0 && !selectedSeller && (
+                            <ul aria-label="Daftar anggota aktif" className="zas-event-referral-options">
+                              {sellerCandidates.map((member) => (
+                                <li key={member.id}>
+                                  <button
+                                    onClick={() => {
+                                      sellerSearchSequence.current += 1;
+                                      setSelectedSeller(member);
+                                      setSellerCandidates([]);
+                                      setReferralError("");
+                                    }}
+                                    type="button"
+                                  >
+                                    <strong>{member.fullName}</strong>
+                                    <span>{referralPositionLabel(member.position)}</span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {!sellerSearchPending && !sellerSearchError && sellerQuery.trim().length >= 2 && sellerCandidates.length === 0 && !selectedSeller && (
+                            <p className="zas-event-referral-feedback">Tidak ditemukan anggota aktif yang dapat menerima referral.</p>
+                          )}
+                          {selectedSeller && (
+                            <p className="zas-event-referral-confirmation" role="status">
+                              <strong>{selectedSeller.fullName}</strong>
+                              <span>{referralPositionLabel(selectedSeller.position)}</span>
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="zas-event-referral-panel">
+                          <label htmlFor="event-order-referral-code">Kode referral</label>
+                          <div className="zas-event-referral-code-row">
+                            <input
+                              autoComplete="off"
+                              id="event-order-referral-code"
+                              maxLength={40}
+                              onChange={(event) => {
+                                initialReferralOverridden.current = true;
+                                referralValidationSequence.current += 1;
+                                setReferralCode(event.currentTarget.value);
+                                setValidatedReferral(null);
+                                setReferralValidationPending(false);
+                                setReferralError("");
+                              }}
+                              placeholder="Contoh: ARM-SPS-001"
+                              value={referralCode}
+                            />
+                            <button className="zas-event-referral-use" disabled={referralValidationPending} onClick={() => void validateReferralCode()} type="button">
+                              {referralValidationPending ? "Memeriksa..." : "Gunakan"}
+                            </button>
+                          </div>
+                          {validatedReferral && (
+                            <p className="zas-event-referral-confirmation" role="status">
+                              <strong>Kode valid · {validatedReferral.fullName}</strong>
+                              <span>
+                                {referralPositionLabel(validatedReferral.position)} · {validatedReferral.referralCode}
+                              </span>
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </>
                   )}
                   {referralError && (
                     <p className="zas-event-referral-error" role="alert">
                       {referralError}
                     </p>
                   )}
-                  <p className="zas-event-referral-note">Referral diperlukan untuk pendaftaran saat ini. Pilih nama PIC / Tim Referral atau gunakan satu kode referral.</p>
+                  {!usesSmartReferralSearch && (
+                    <p className="zas-event-referral-note">
+                      Referral diperlukan untuk pendaftaran saat ini. Pilih nama PIC / Tim Referral atau gunakan satu kode referral.
+                    </p>
+                  )}
                 </section>
-                {referralMethod === "seller" && <input name="salesMemberId" type="hidden" value={selectedSeller?.id ?? ""} />}
-                {referralMethod === "code" && <input name="referralCode" type="hidden" value={referralCode} />}
+                {usesSmartReferralSearch ? (
+                  <input
+                    name="salesMemberId"
+                    type="hidden"
+                    value={selectedSeller?.id ?? validatedReferral?.memberId ?? ""}
+                  />
+                ) : (
+                  <>
+                    {referralMethod === "seller" && <input name="salesMemberId" type="hidden" value={selectedSeller?.id ?? ""} />}
+                    {referralMethod === "code" && <input name="referralCode" type="hidden" value={referralCode} />}
+                  </>
+                )}
                 <div className="zas-event-form-field zas-event-form-business-comment">
                   <label htmlFor="event-order-business-comment">Komentar tentang Bisnis</label>
-                  <p id="event-order-business-comment-description">Bagikan informasi singkat tentang bisnis Anda atau pendapat, masukan, dan ketertarikan Anda terhadap bisnis Zamzameena.</p>
                   <textarea
-                    aria-describedby="event-order-business-comment-description"
                     id="event-order-business-comment"
                     maxLength={2000}
                     name="businessComment"
@@ -537,13 +932,25 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
           )}
         </dl>
         <div className="zas-invoice-amount">
-          <span>Commitment Fee · 1</span>
-          <strong>{state.invoicePreview ? formatPrice(state.invoicePreview.amountDue, state.invoicePreview.currency) : price}</strong>
+          <span>Harga setelah diskon</span>
+          <strong>{state.invoicePreview ? formatPrice(state.invoicePreview.discountedAmount, state.invoicePreview.currency) : price}</strong>
         </div>
+        {state.invoicePreview?.transferCode !== null &&
+          state.invoicePreview?.transferCode !== undefined && (
+            <div className="zas-invoice-amount">
+              <span>Kode unik transfer</span>
+              <strong>{String(state.invoicePreview.transferCode).padStart(3, "0")}</strong>
+            </div>
+          )}
         <div className="zas-invoice-total">
-          <span>Total pembayaran</span>
+          <span>Total transfer — sesuai nominal invoice</span>
           <strong>{state.invoicePreview ? formatPrice(state.invoicePreview.amountDue, state.invoicePreview.currency) : price}</strong>
         </div>
+        {state.invoiceId && (
+          <p className="zas-invoice-note" role="note">
+            Pastikan nominal transfer sama persis dengan total transfer pada invoice.
+          </p>
+        )}
         <div className="zas-invoice-payment-status">
           <span>Status pembayaran</span>
           <strong className={state.invoicePreview?.status === "paid" ? "is-paid" : ""}>{state.invoicePreview?.status === "paid" ? "PAID" : state.invoiceNumber ? "UNPAID" : "Belum diterbitkan"}</strong>

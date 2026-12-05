@@ -129,6 +129,14 @@ enum SalesCommissionEntryType {
   @@map("sales_commission_entry_type")
 }
 
+enum MediaStatus {
+  draft
+  published
+  archived
+
+  @@map("media_status")
+}
+
 model AdminUser {
   id                         String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email                      String                 @unique(map: "admin_users_email_unique") @db.VarChar(320)
@@ -150,6 +158,9 @@ model AdminUser {
   auditLogs                  AuditLog[]             @relation("AuditActor")
   uploadedKeyVisuals         EventKeyVisual[]       @relation("KeyVisualUploader")
   createdSalesCommissions    SalesCommission[]      @relation("SalesCommissionCreator")
+  createdMediaPosts          MediaPost[]            @relation("MediaPostCreator")
+  updatedMediaPosts          MediaPost[]            @relation("MediaPostUpdater")
+  uploadedMediaGalleryImages MediaGalleryImage[]    @relation("MediaGalleryUploader")
 
   @@map("admin_users")
 }
@@ -367,6 +378,7 @@ model Invoice {
   quantity            Int?
   subtotalAmount      Decimal?          @map("subtotal_amount") @db.Decimal(14, 2)
   discountAmount      Decimal?          @map("discount_amount") @db.Decimal(14, 2)
+  transferCode        Int?              @map("transfer_code") @db.SmallInt
   status              InvoiceStatus     @default(pending)
   dueAt               DateTime?         @map("due_at") @db.Timestamptz(6)
   issuedAt            DateTime          @default(now()) @map("issued_at") @db.Timestamptz(6)
@@ -378,9 +390,25 @@ model Invoice {
   registration        Registration      @relation(fields: [registrationId], references: [id], onDelete: Restrict)
   payments            Payment[]
   salesCommissions    SalesCommission[]
+  transferCodeUsage   InvoiceTransferCodeUsage?
 
   @@index([registrationId, status], map: "invoices_registration_status_idx")
   @@map("invoices")
+}
+
+model InvoiceTransferCodeUsage {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoiceId         String        @unique(map: "invoice_transfer_code_usages_invoice_id_key") @map("invoice_id") @db.Uuid
+  transferCode      Int           @map("transfer_code") @db.SmallInt
+  status            InvoiceStatus
+  allocatedAt       DateTime      @map("allocated_at") @db.Timestamptz(6)
+  paymentVerifiedAt DateTime?     @map("payment_verified_at") @db.Timestamptz(6)
+  reusableAt        DateTime?     @map("reusable_at") @db.Timestamptz(6)
+  releasedAt        DateTime?     @map("released_at") @db.Timestamptz(6)
+  invoice           Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@index([releasedAt, reusableAt, transferCode], map: "invoice_transfer_code_usages_released_reusable_idx")
+  @@map("invoice_transfer_code_usages")
 }
 
 model Payment {
@@ -657,4 +685,61 @@ model ParticipantConsent {
   @@unique([participantProfileId, consentType, policyVersion], map: "participant_consents_version_unique")
   @@index([participantProfileId, consentType], map: "participant_consents_profile_idx")
   @@map("participant_consents")
+}
+
+model MediaCategory {
+  id        String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug      String      @unique(map: "media_categories_slug_unique") @db.VarChar(80)
+  name      String      @db.VarChar(120)
+  sortOrder Int         @default(0) @map("sort_order")
+  isActive  Boolean     @default(true) @map("is_active")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  posts     MediaPost[]
+
+  @@map("media_categories")
+}
+
+model MediaPost {
+  id                   String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title                String              @db.VarChar(200)
+  slug                 String              @unique(map: "media_posts_slug_unique") @db.VarChar(180)
+  categoryId           String              @map("category_id") @db.Uuid
+  excerpt              String?
+  content              String              @default("")
+  status               MediaStatus         @default(draft)
+  isFeatured           Boolean             @default(false) @map("is_featured")
+  publishedAt          DateTime?           @map("published_at") @db.Timestamptz(6)
+  coverObjectKey       String?             @unique(map: "media_posts_cover_object_key_unique") @map("cover_object_key")
+  coverFilename        String?             @map("cover_filename") @db.VarChar(255)
+  coverContentType     String?             @map("cover_content_type") @db.VarChar(127)
+  coverByteSize        BigInt?             @map("cover_byte_size")
+  createdByAdminUserId String?             @map("created_by_admin_user_id") @db.Uuid
+  updatedByAdminUserId String?             @map("updated_by_admin_user_id") @db.Uuid
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime?           @map("deleted_at") @db.Timestamptz(6)
+  category             MediaCategory       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy            AdminUser?          @relation("MediaPostCreator", fields: [createdByAdminUserId], references: [id], onDelete: SetNull)
+  updatedBy            AdminUser?          @relation("MediaPostUpdater", fields: [updatedByAdminUserId], references: [id], onDelete: SetNull)
+  galleryImages        MediaGalleryImage[]
+
+  @@map("media_posts")
+}
+
+model MediaGalleryImage {
+  id                    String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mediaPostId           String     @map("media_post_id") @db.Uuid
+  objectKey             String     @unique(map: "media_gallery_images_object_key_unique") @map("object_key")
+  originalFilename      String     @map("original_filename") @db.VarChar(255)
+  contentType           String     @map("content_type") @db.VarChar(127)
+  byteSize              BigInt     @map("byte_size")
+  caption               String?    @db.VarChar(240)
+  sortOrder             Int        @default(0) @map("sort_order")
+  uploadedByAdminUserId String?    @map("uploaded_by_admin_user_id") @db.Uuid
+  createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  mediaPost             MediaPost  @relation(fields: [mediaPostId], references: [id], onDelete: Cascade)
+  uploadedBy            AdminUser? @relation("MediaGalleryUploader", fields: [uploadedByAdminUserId], references: [id], onDelete: SetNull)
+
+  @@index([mediaPostId, sortOrder, createdAt], map: "media_gallery_images_post_sort_idx")
+  @@map("media_gallery_images")
 }

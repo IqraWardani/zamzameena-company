@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import {
   ParticipantManagementTable,
@@ -214,6 +214,9 @@ export default async function AdminPaymentReviewPage({
           legacyInvoiceNumber: true,
           status: true,
           amountDue: true,
+          subtotalAmount: true,
+          discountAmount: true,
+          transferCode: true,
           currency: true,
           paidAt: true,
           payments: {
@@ -321,6 +324,10 @@ export default async function AdminPaymentReviewPage({
             legacyNumber: invoice.legacyInvoiceNumber,
             status: invoice.status,
             amountDue: invoice.amountDue.toString(),
+            discountedAmount: new Prisma.Decimal(
+              invoice.subtotalAmount ?? invoice.amountDue,
+            ).minus(invoice.discountAmount ?? 0).toString(),
+            transferCode: invoice.transferCode,
             currency: invoice.currency.trim(),
           }
         : null,

@@ -1,0 +1,451 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useActionState, useEffect, useState } from "react";
+import type { MediaFormActionState } from "@/app/admin/media/actions";
+import { slugifyEventName } from "@/lib/admin/event-datetime";
+import {
+  isSupportedKeyVisualMetadata,
+  MAX_KEY_VISUAL_BYTES,
+} from "@/lib/key-visual/validation";
+import type {
+  AdminMediaEditPost,
+  MediaCategoryItem,
+} from "@/lib/media/queries";
+
+const initialState: MediaFormActionState = {};
+const MAX_GALLERY_SELECTION = 10;
+
+export function MediaPostForm({
+  mode,
+  categories,
+  action,
+  initialValues,
+  initialPublishDateInput = "",
+}: {
+  mode: "create" | "edit";
+  categories: MediaCategoryItem[];
+  action: (
+    previousState: MediaFormActionState,
+    formData: FormData,
+  ) => Promise<MediaFormActionState>;
+  initialValues?: AdminMediaEditPost;
+  initialPublishDateInput?: string;
+}) {
+  const [state, formAction, pending] = useActionState(action, initialState);
+
+  const [title, setTitle] = useState(initialValues?.title ?? "");
+  const [slug, setSlug] = useState(initialValues?.slug ?? "");
+  const [slugTouched, setSlugTouched] = useState(mode === "edit");
+  const [status, setStatus] = useState<"draft" | "published">(
+    initialValues?.status === "published" ? "published" : "draft",
+  );
+  const [isFeatured, setIsFeatured] = useState<"yes" | "no">(
+    initialValues?.isFeatured ? "yes" : "no",
+  );
+  const [removeCover, setRemoveCover] = useState(false);
+
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
+  const [coverError, setCoverError] = useState("");
+  const [galleryNames, setGalleryNames] = useState<string[]>([]);
+  const [galleryError, setGalleryError] = useState("");
+
+  useEffect(() => {
+    if (!coverPreviewUrl) return;
+    return () => URL.revokeObjectURL(coverPreviewUrl);
+  }, [coverPreviewUrl]);
+
+  function handleTitleChange(nextTitle: string) {
+    setTitle(nextTitle);
+    if (!slugTouched) {
+      setSlug(slugifyEventName(nextTitle));
+    }
+  }
+
+  function handleCoverChange(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    setCoverError("");
+    if (coverPreviewUrl) {
+      URL.revokeObjectURL(coverPreviewUrl);
+      setCoverPreviewUrl(null);
+    }
+    if (!file) return;
+
+    if (!isSupportedKeyVisualMetadata(file.name, file.type)) {
+      input.value = "";
+      setCoverError("Pilih file PNG, JPG, atau WEBP yang valid.");
+      return;
+    }
+
+    if (!file.size || file.size > MAX_KEY_VISUAL_BYTES) {
+      input.value = "";
+      setCoverError("Ukuran Cover Image harus 1 byte hingga 8 MB.");
+      return;
+    }
+
+    setRemoveCover(false);
+    setCoverPreviewUrl(URL.createObjectURL(file));
+  }
+
+  function handleGalleryChange(input: HTMLInputElement) {
+    const fileList = input.files;
+    setGalleryError("");
+    if (!fileList || fileList.length === 0) {
+      setGalleryNames([]);
+      return;
+    }
+
+    const files = Array.from(fileList);
+    if (files.length > MAX_GALLERY_SELECTION) {
+      input.value = "";
+      setGalleryError(`Maksimal ${MAX_GALLERY_SELECTION} file galeri dapat diunggah sekaligus.`);
+      setGalleryNames([]);
+      return;
+    }
+
+    for (const file of files) {
+      if (!isSupportedKeyVisualMetadata(file.name, file.type)) {
+        input.value = "";
+        setGalleryError(`${file.name}: Pilih file PNG, JPG, atau WEBP yang valid.`);
+        setGalleryNames([]);
+        return;
+      }
+      if (!file.size || file.size > MAX_KEY_VISUAL_BYTES) {
+        input.value = "";
+        setGalleryError(`File "${file.name}" harus berukuran 1 byte hingga 8 MB.`);
+        setGalleryNames([]);
+        return;
+      }
+    }
+
+    setGalleryNames(files.map((file) => file.name));
+  }
+
+  const existingCoverUrl =
+    mode === "edit" && initialValues?.coverObjectKey && !removeCover
+      ? `/api/admin/media/image?postId=${encodeURIComponent(initialValues.id)}`
+      : null;
+
+  return (
+    <form action={formAction} className="zas-admin-data-form zas-media-form">
+      {state.error && (
+        <p className="zas-admin-login-error" role="alert">
+          {state.error}
+        </p>
+      )}
+      {state.message && (
+        <p className="zas-media-feedback-success" role="status">
+          {state.message}
+        </p>
+      )}
+
+      <div className="zas-media-form-field">
+        <label htmlFor="media-title">Judul *</label>
+        <input
+          aria-describedby={state.fieldErrors?.title ? "media-title-error" : undefined}
+          aria-invalid={Boolean(state.fieldErrors?.title)}
+          id="media-title"
+          maxLength={200}
+          name="title"
+          onChange={(event) => handleTitleChange(event.currentTarget.value)}
+          placeholder="Contoh: Zamzameena Perluas Kemitraan Bisnis Regional"
+          required
+          type="text"
+          value={title}
+        />
+        {state.fieldErrors?.title && (
+          <p className="zas-admin-field-error" id="media-title-error" role="alert">
+            {state.fieldErrors.title}
+          </p>
+        )}
+      </div>
+
+      <div className="zas-media-form-field">
+        <div className="zas-media-label-row">
+          <label htmlFor="media-slug">Slug *</label>
+          {slugTouched && (
+            <button
+              className="zas-media-inline-reset"
+              onClick={() => {
+                setSlugTouched(false);
+                setSlug(slugifyEventName(title));
+              }}
+              type="button"
+            >
+              Sinkronkan dari judul
+            </button>
+          )}
+        </div>
+        <input
+          aria-describedby={state.fieldErrors?.slug ? "media-slug-error" : "media-slug-help"}
+          aria-invalid={Boolean(state.fieldErrors?.slug)}
+          id="media-slug"
+          maxLength={180}
+          name="slug"
+          onChange={(event) => {
+            setSlugTouched(true);
+            setSlug(event.currentTarget.value.toLowerCase());
+          }}
+          placeholder="zamzameena-perluas-kemitraan-bisnis-regional"
+          required
+          type="text"
+          value={slug}
+        />
+        <small className="zas-media-field-help" id="media-slug-help">
+          Otomatis dibuat dari judul dan tetap dapat disesuaikan secara manual (huruf kecil, angka, dan tanda hubung).
+        </small>
+        {state.fieldErrors?.slug && (
+          <p className="zas-admin-field-error" id="media-slug-error" role="alert">
+            {state.fieldErrors.slug}
+          </p>
+        )}
+      </div>
+
+      <div className="zas-media-form-field">
+        <label htmlFor="media-category">Kategori *</label>
+        <select
+          aria-describedby={state.fieldErrors?.categoryId ? "media-category-error" : undefined}
+          aria-invalid={Boolean(state.fieldErrors?.categoryId)}
+          defaultValue={initialValues?.categoryId ?? categories[0]?.id ?? ""}
+          id="media-category"
+          name="categoryId"
+          required
+        >
+          {categories.length === 0 ? (
+            <option value="">Kategori belum tersedia</option>
+          ) : (
+            categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))
+          )}
+        </select>
+        {state.fieldErrors?.categoryId && (
+          <p className="zas-admin-field-error" id="media-category-error" role="alert">
+            {state.fieldErrors.categoryId}
+          </p>
+        )}
+      </div>
+
+      <div className="zas-media-form-field">
+        <label htmlFor="media-cover">Cover Image</label>
+        {(coverPreviewUrl || existingCoverUrl) && (
+          <div className="zas-media-cover-preview">
+            <Image
+              alt={title ? `Preview cover ${title}` : "Preview cover media"}
+              height={180}
+              loading="lazy"
+              src={coverPreviewUrl ?? existingCoverUrl ?? ""}
+              unoptimized
+              width={320}
+            />
+            <div className="zas-media-cover-meta">
+              <span>
+                {coverPreviewUrl
+                  ? "Cover baru siap diunggah"
+                  : initialValues?.coverFilename ?? "Cover tersimpan"}
+              </span>
+              {mode === "edit" && initialValues?.coverObjectKey && !coverPreviewUrl && (
+                <button
+                  className="zas-admin-small-button"
+                  onClick={() => setRemoveCover(true)}
+                  type="button"
+                >
+                  Hapus Cover
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        <input
+          accept="image/png,image/jpeg,image/webp"
+          id="media-cover"
+          name="coverImage"
+          onChange={(event) => {
+            handleCoverChange(event.currentTarget);
+          }}
+          type="file"
+        />
+        <input name="removeCover" type="hidden" value={removeCover ? "1" : "0"} />
+        <small className="zas-media-field-help">
+          Format PNG, JPEG, atau WebP (maksimal 8 MB).
+        </small>
+        {(coverError || state.fieldErrors?.coverImage) && (
+          <p className="zas-admin-field-error" role="alert">
+            {coverError || state.fieldErrors?.coverImage}
+          </p>
+        )}
+      </div>
+
+      <div className="zas-media-form-field">
+        <label htmlFor="media-excerpt">Excerpt</label>
+        <textarea
+          aria-describedby={state.fieldErrors?.excerpt ? "media-excerpt-error" : undefined}
+          defaultValue={initialValues?.excerpt ?? ""}
+          id="media-excerpt"
+          maxLength={600}
+          name="excerpt"
+          placeholder="Ringkasan singkat artikel untuk kartu publikasi (maksimal 600 karakter)."
+          rows={3}
+        />
+        {state.fieldErrors?.excerpt && (
+          <p className="zas-admin-field-error" id="media-excerpt-error" role="alert">
+            {state.fieldErrors.excerpt}
+          </p>
+        )}
+      </div>
+
+      <div className="zas-media-form-field">
+        <label htmlFor="media-content">
+          Article Content {status === "published" ? "*" : ""}
+        </label>
+        <textarea
+          aria-describedby={state.fieldErrors?.content ? "media-content-error" : undefined}
+          aria-invalid={Boolean(state.fieldErrors?.content)}
+          defaultValue={initialValues?.content ?? ""}
+          id="media-content"
+          name="content"
+          placeholder="Tulis isi artikel atau dokumentasi kegiatan di sini."
+          required={status === "published"}
+          rows={10}
+        />
+        {state.fieldErrors?.content && (
+          <p className="zas-admin-field-error" id="media-content-error" role="alert">
+            {state.fieldErrors.content}
+          </p>
+        )}
+      </div>
+
+      <div className="zas-media-form-field">
+        <label htmlFor="media-gallery">Gallery / Dokumentasi Tambahan</label>
+        <input
+          accept="image/png,image/jpeg,image/webp"
+          id="media-gallery"
+          multiple
+          name="galleryImages"
+          onChange={(event) => {
+            handleGalleryChange(event.currentTarget);
+          }}
+          type="file"
+        />
+        <small className="zas-media-field-help">
+          Opsional. Pilih hingga {MAX_GALLERY_SELECTION} gambar (PNG/JPEG/WebP, maks 8 MB per gambar).
+        </small>
+        {galleryNames.length > 0 && (
+          <p className="zas-media-field-help">
+            Siap diunggah ({galleryNames.length}): {galleryNames.join(", ")}
+          </p>
+        )}
+        {(galleryError || state.fieldErrors?.galleryImages) && (
+          <p className="zas-admin-field-error" role="alert">
+            {galleryError || state.fieldErrors?.galleryImages}
+          </p>
+        )}
+
+        {mode === "edit" &&
+          initialValues?.galleryImages &&
+          initialValues.galleryImages.length > 0 && (
+            <div className="zas-media-gallery-existing">
+              <p className="zas-media-field-help">
+                Dokumentasi terpasang ({initialValues.galleryImages.length}):
+              </p>
+              <div className="zas-media-gallery-grid">
+                {initialValues.galleryImages.map((image) => (
+                  <label className="zas-media-gallery-item" key={image.id}>
+                    <Image
+                      alt={image.originalFilename}
+                      height={112}
+                      loading="lazy"
+                      src={`/api/admin/media/image?galleryId=${encodeURIComponent(image.id)}`}
+                      unoptimized
+                      width={168}
+                    />
+                    <span className="zas-media-gallery-filename">
+                      {image.originalFilename}
+                    </span>
+                    <span className="zas-media-gallery-remove">
+                      <input
+                        name="removeGalleryIds"
+                        type="checkbox"
+                        value={image.id}
+                      />
+                      Hapus saat disimpan
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+      </div>
+
+      <div className="zas-media-form-field">
+        <label htmlFor="media-published-at">Publish Date (WITA)</label>
+        <input
+          aria-describedby={state.fieldErrors?.publishedAt ? "media-published-error" : "media-published-help"}
+          defaultValue={initialPublishDateInput}
+          id="media-published-at"
+          name="publishedAt"
+          type="datetime-local"
+        />
+        <small className="zas-media-field-help" id="media-published-help">
+          Opsional. Jika status Published dipilih dan tanggal dikosongkan, sistem mengisi waktu publikasi saat disimpan.
+        </small>
+        {state.fieldErrors?.publishedAt && (
+          <p className="zas-admin-field-error" id="media-published-error" role="alert">
+            {state.fieldErrors.publishedAt}
+          </p>
+        )}
+      </div>
+
+      <div className="zas-media-form-field">
+        <label htmlFor="media-status">Status *</label>
+        <select
+          id="media-status"
+          name="status"
+          onChange={(event) => {
+            setStatus(event.currentTarget.value === "published" ? "published" : "draft");
+          }}
+          value={status}
+        >
+          <option value="draft">Draft</option>
+          <option value="published">Published</option>
+        </select>
+        {state.fieldErrors?.status && (
+          <p className="zas-admin-field-error" role="alert">
+            {state.fieldErrors.status}
+          </p>
+        )}
+      </div>
+
+      <div className="zas-media-form-field">
+        <label htmlFor="media-featured">Featured on Home</label>
+        <select
+          id="media-featured"
+          name="isFeatured"
+          onChange={(event) => {
+            setIsFeatured(event.currentTarget.value === "yes" ? "yes" : "no");
+          }}
+          value={isFeatured}
+        >
+          <option value="no">No</option>
+          <option value="yes">Yes</option>
+        </select>
+      </div>
+
+      <div className="zas-media-form-actions">
+        <Link className="zas-admin-secondary-button" href="/admin/media">
+          Batal
+        </Link>
+        <button className="zas-admin-primary-button" disabled={pending} type="submit">
+          {pending
+            ? "Menyimpan..."
+            : mode === "create"
+              ? "Simpan Media"
+              : "Simpan Perubahan"}
+        </button>
+      </div>
+    </form>
+  );
+}

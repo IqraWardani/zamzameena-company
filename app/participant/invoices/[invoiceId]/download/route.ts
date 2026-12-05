@@ -31,6 +31,7 @@ export async function GET(
       quantity: true,
       subtotalAmount: true,
       discountAmount: true,
+      transferCode: true,
       currency: true,
       status: true,
       registration: {
@@ -83,10 +84,14 @@ export async function GET(
       description: invoice.registration.ticketType.name,
       quantity: invoice.quantity ?? 1,
       unitPrice: invoice.unitPriceAmount?.toFixed(2) ?? null,
-      total: invoice.amountDue.toFixed(2),
+      total: (invoice.subtotalAmount ?? invoice.amountDue).toFixed(2),
     }],
     subtotal: (invoice.subtotalAmount ?? invoice.amountDue).toFixed(2),
+    discountedAmount: (invoice.subtotalAmount ?? invoice.amountDue)
+      .minus(invoice.discountAmount ?? 0)
+      .toFixed(2),
     discountAmount: invoice.discountAmount?.toFixed(2) ?? "0.00",
+    transferCode: invoice.transferCode,
     paymentMethod: invoice.payments[0]?.senderBank
       ? `Bank Transfer (${invoice.payments[0].senderBank})`
       : null,

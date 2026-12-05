@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getPublicEventRegistrationStatus } from "@/lib/public-events/public";
 
 const EVENT_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REFERRAL_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{2,39}$/;
@@ -18,6 +19,24 @@ export async function GET(request: Request) {
     return NextResponse.json({ valid: false }, { status: 400, headers });
   }
 
+  const now = new Date();
+  const event = await prisma.event.findFirst({
+    where: { slug: eventSlug, status: "published" },
+    select: {
+      registrationOpensAt: true,
+      registrationClosesAt: true,
+    },
+  });
+  if (!event) return NextResponse.json({ valid: false }, { headers });
+
+  const registrationStatus = getPublicEventRegistrationStatus(event, now);
+  if (registrationStatus !== "open") {
+    return NextResponse.json(
+      { valid: false, registrationStatus },
+      { headers },
+    );
+  }
+
   const member = await prisma.salesMember.findFirst({
     where: {
       referralCode: { equals: referralCode, mode: "insensitive" },
@@ -32,7 +51,12 @@ export async function GET(request: Request) {
     },
   });
 
-  if (!member) return NextResponse.json({ valid: false }, { headers });
+  if (!member) {
+    return NextResponse.json(
+      { valid: false, registrationStatus },
+      { headers },
+    );
+  }
   return NextResponse.json(
     {
       valid: true,
@@ -40,6 +64,7 @@ export async function GET(request: Request) {
       referralCode: member.referralCode,
       fullName: member.person.fullName,
       position: member.position,
+      registrationStatus,
     },
     { headers },
   );

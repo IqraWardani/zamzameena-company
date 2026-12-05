@@ -27,6 +27,9 @@ export default async function ParticipantInvoicePage({
       invoiceNumber: true,
       issuedAt: true,
       amountDue: true,
+      subtotalAmount: true,
+      discountAmount: true,
+      transferCode: true,
       currency: true,
       status: true,
       registration: {
@@ -41,6 +44,8 @@ export default async function ParticipantInvoicePage({
     },
   });
   if (!invoice) notFound();
+  const discountedAmount = (invoice.subtotalAmount ?? invoice.amountDue)
+    .minus(invoice.discountAmount ?? 0);
 
   return (
     <main id="main-content" className="zas-registration-page">
@@ -60,8 +65,18 @@ export default async function ParticipantInvoicePage({
           <div><dt>Registration</dt><dd>{invoice.registration.registrationNumber}</dd></div>
           <div><dt>Pass</dt><dd>{invoice.registration.ticketType.name}</dd></div>
           <div><dt>Status</dt><dd>{invoice.status.replaceAll("_", " ")}</dd></div>
-          <div><dt>Amount due</dt><dd>{invoice.amountDue.toFixed(2)} {invoice.currency.trim()}</dd></div>
+          <div><dt>Harga setelah diskon</dt><dd>{discountedAmount.toFixed(2)} {invoice.currency.trim()}</dd></div>
+          {invoice.transferCode !== null && (
+            <div><dt>Kode unik transfer</dt><dd>{String(invoice.transferCode).padStart(3, "0")}</dd></div>
+          )}
+          <div><dt>Total transfer</dt><dd><strong>{invoice.amountDue.toFixed(2)} {invoice.currency.trim()}</strong></dd></div>
         </dl>
+        {invoice.transferCode !== null &&
+          (invoice.status === "pending" || invoice.status === "rejected") && (
+          <p className="zas-payment-message" role="note">
+            Transfer tepat sesuai total invoice, termasuk kode unik. Pembayaran tetap diverifikasi manual.
+          </p>
+        )}
         <p>
           <a
             className="zas-registration-download"

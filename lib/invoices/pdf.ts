@@ -24,7 +24,9 @@ export type InvoicePdfData = {
   participantPhone: string;
   ticketLines: InvoicePdfLine[];
   subtotal: string;
+  discountedAmount?: string;
   discountAmount?: string;
+  transferCode?: number | null;
   additionalFees?: string;
   paymentMethod?: string | null;
 };
@@ -233,8 +235,15 @@ export function createInvoicePdf(invoice: InvoicePdfData): Promise<Buffer> {
       ...(invoice.discountAmount && Number(invoice.discountAmount) > 0
         ? [["Discount", `- ${formatCurrency(invoice.discountAmount, invoice.currency)}`]]
         : []),
+      [
+        "Price after discount",
+        formatCurrency(invoice.discountedAmount ?? invoice.subtotal, invoice.currency),
+      ],
       ...(invoice.additionalFees
         ? [["Additional Fees", formatCurrency(invoice.additionalFees, invoice.currency)]]
+        : []),
+      ...(invoice.transferCode !== null && invoice.transferCode !== undefined
+        ? [["Unique transfer code", String(invoice.transferCode).padStart(3, "0")]]
         : []),
     ];
     ensureSpace(summaryRows.length * 22 + 52);
@@ -280,7 +289,9 @@ export function createInvoicePdf(invoice: InvoicePdfData): Promise<Buffer> {
     cursorY += 15;
     document.font("Helvetica").fontSize(8.5).fillColor(COLORS.gray)
       .text(
-        "Please keep this invoice as your booking reference. Your ticket order will be considered paid after payment verification by the administrator.",
+        invoice.transferCode !== null && invoice.transferCode !== undefined
+          ? "Transfer the exact total shown on this invoice, including the unique transfer code. Payment is confirmed only after administrator verification."
+          : "Please keep this invoice as your booking reference. Your ticket order will be considered paid after payment verification by the administrator.",
         PAGE.left,
         cursorY,
         { width },
