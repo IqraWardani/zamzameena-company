@@ -647,6 +647,20 @@ model ContactSubmission {
   @@map("contact_submissions")
 }
 
+model RateLimitEntry {
+  key             String    @id @db.VarChar(64)
+  count           Int       @default(0)
+  pendingCount    Int       @default(0) @map("pending_count")
+  windowStartedAt DateTime  @map("window_started_at") @db.Timestamptz(6)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  blockedAt       DateTime? @map("blocked_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@index([expiresAt], map: "rate_limit_entries_expires_at_idx")
+  @@map("rate_limit_entries")
+}
+
 model NotificationDelivery {
   id                   String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   registrationId       String?             @map("registration_id") @db.Uuid

@@ -16,6 +16,7 @@ import {
   isMediaUuid,
   MEDIA_PERMISSIONS,
   validateGalleryImageEntries,
+  validateMediaUploadSize,
   validateMediaPostFormData,
   validateSingleMediaImageEntry,
   type ValidatedMediaImage,
@@ -51,7 +52,16 @@ function isUniqueSlugConflict(error: unknown): boolean {
 
 async function cleanupUploadedKeys(keys: string[]): Promise<void> {
   if (keys.length === 0) return;
-  await Promise.allSettled(keys.map((key) => deleteMediaImageObject(key)));
+  const results = await Promise.allSettled(
+    keys.map((key) => deleteMediaImageObject(key)),
+  );
+  const failedCount = results.filter((result) => result.status === "rejected").length;
+  if (failedCount > 0) {
+    console.error("Failed to clean up media storage objects.", {
+      attemptedCount: keys.length,
+      failedCount,
+    });
+  }
 }
 
 async function uploadMediaAssets(
@@ -157,6 +167,13 @@ export async function createMediaPost(
       error: galleryResult.error,
       fieldErrors: { galleryImages: galleryResult.error },
     };
+  }
+  const uploadSizeError = validateMediaUploadSize(
+    coverResult.file,
+    galleryResult.files,
+  );
+  if (uploadSizeError) {
+    return { error: uploadSizeError };
   }
 
   const mediaId = randomUUID();
@@ -316,6 +333,13 @@ export async function updateMediaPost(
       error: galleryResult.error,
       fieldErrors: { galleryImages: galleryResult.error },
     };
+  }
+  const uploadSizeError = validateMediaUploadSize(
+    coverResult.file,
+    galleryResult.files,
+  );
+  if (uploadSizeError) {
+    return { error: uploadSizeError };
   }
 
   const removeCover = formData.get("removeCover") === "1";

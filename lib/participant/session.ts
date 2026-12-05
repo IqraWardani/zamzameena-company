@@ -4,6 +4,8 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 
 const COOKIE_NAME = "zas_participant_session";
+const COOKIE_PATH = "/";
+const LEGACY_COOKIE_PATH = "/participant";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 const SESSION_ISSUER = "zas-event";
 const SESSION_AUDIENCE = "zas-participant";
@@ -37,11 +39,18 @@ export async function setParticipantSession(registrationId: string): Promise<voi
     .sign(getSecret());
 
   const cookieStore = await cookies();
+  cookieStore.set(COOKIE_NAME, "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: LEGACY_COOKIE_PATH,
+    maxAge: 0,
+  });
   cookieStore.set(COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
-    path: "/participant",
+    path: COOKIE_PATH,
     maxAge: SESSION_TTL_SECONDS,
   });
 }
@@ -82,7 +91,14 @@ export async function clearParticipantSession(): Promise<void> {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
-    path: "/participant",
+    path: LEGACY_COOKIE_PATH,
+    maxAge: 0,
+  });
+  cookieStore.set(COOKIE_NAME, "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: COOKIE_PATH,
     maxAge: 0,
   });
 }

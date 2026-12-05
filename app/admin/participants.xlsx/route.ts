@@ -7,6 +7,7 @@ import type { Prisma } from "@prisma/client";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EXPORT_PAGE_SIZE = 500;
 
 function answerText(answer: Prisma.JsonValue): string {
   if (typeof answer === "string") return answer;
@@ -41,35 +42,44 @@ export async function GET(request: Request) {
     return Response.json({ error: "Event not found." }, { status: 404 });
   }
 
-  const registrations = await prisma.registration.findMany({
-    where: { eventId: event.id },
-    orderBy: [{ registeredAt: "asc" }, { id: "asc" }],
-    select: {
-      status: true,
-      participantProfile: {
-        select: { fullName: true, phone: true, email: true, city: true },
-      },
-      ticketType: { select: { priceAmount: true } },
-      answers: {
-        where: { fieldKey: { in: ["domicile_address", "identity_address"] } },
-        select: { fieldKey: true, answer: true },
-      },
-      invoices: {
-        orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
-        select: {
-          status: true,
-          payments: { select: { status: true } },
+  const participants: Array<{
+    fullName: string;
+    phone: string;
+    email: string;
+    address: string;
+    city: string;
+    status: "Paid" | "Pending";
+  }> = [];
+  let cursorId: string | undefined;
+
+  while (true) {
+    const registrations = await prisma.registration.findMany({
+      where: { eventId: event.id },
+      orderBy: [{ registeredAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        status: true,
+        participantProfile: {
+          select: { fullName: true, phone: true, email: true, city: true },
+        },
+        ticketType: { select: { priceAmount: true } },
+        answers: {
+          where: { fieldKey: { in: ["domicile_address", "identity_address"] } },
+          select: { fieldKey: true, answer: true },
+        },
+        invoices: {
+          orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
+          select: {
+            status: true,
+            payments: { select: { status: true } },
+          },
         },
       },
-    },
-  });
+      take: EXPORT_PAGE_SIZE,
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+    });
 
-  const exportedAt = new Date();
-  const workbook = await buildParticipantWorkbook({
-    eventName: event.name,
-    exportedAt,
-    timezone: event.timezone,
-    participants: registrations.map((registration) => {
+    for (const registration of registrations) {
       const answers = new Map(
         registration.answers.map(({ fieldKey, answer }) => [fieldKey, answerText(answer)]),
       );
@@ -85,15 +95,26 @@ export async function GET(request: Request) {
         ticketPrice: registration.ticketType.priceAmount.toString(),
       });
 
-      return {
+      participants.push({
         fullName: registration.participantProfile.fullName,
         phone: registration.participantProfile.phone,
         email: registration.participantProfile.email,
         address: answers.get("domicile_address") || answers.get("identity_address") || "",
         city: registration.participantProfile.city ?? "",
         status: paymentStatus === "paid" ? "Paid" : "Pending",
-      };
-    }),
+      });
+    }
+
+    if (registrations.length < EXPORT_PAGE_SIZE) break;
+    cursorId = registrations[registrations.length - 1].id;
+  }
+
+  const exportedAt = new Date();
+  const workbook = await buildParticipantWorkbook({
+    eventName: event.name,
+    exportedAt,
+    timezone: event.timezone,
+    participants,
   });
   const fileSlug = event.slug.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "")
     || "event";

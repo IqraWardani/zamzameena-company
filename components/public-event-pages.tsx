@@ -54,7 +54,6 @@ function EventVisual({
           fill
           sizes="(max-width: 680px) 100vw, (max-width: 1100px) 50vw, 40vw"
           src={keyVisualUrl}
-          unoptimized
         />
       ) : (
         <>

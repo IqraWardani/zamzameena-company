@@ -931,7 +931,6 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                   <label htmlFor="event-order-website">Leave this field empty</label>
                   <input autoComplete="off" id="event-order-website" name="website" tabIndex={-1} />
                 </div>
-                <p className="zas-event-privacy-note">Data digunakan untuk mengelola pendaftaran dan pencocokan identitas saat acara. Peserta cukup membawa KTP asli saat hadir.</p>
                 <label className="zas-event-order-consent" htmlFor="event-order-consent">
                   <input checked={agreedToPrivacy} id="event-order-consent" name="agreedToPrivacy" onChange={(event) => setAgreedToPrivacy(event.currentTarget.checked)} required type="checkbox" />
                   <span>Saya menyetujui penggunaan data untuk administrasi pendaftaran event.</span>

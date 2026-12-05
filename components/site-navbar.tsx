@@ -16,6 +16,10 @@ function menuId(label: string) {
 
 export function SiteNavbar() {
   const pathname = usePathname();
+  return <SiteNavbarContents key={pathname} pathname={pathname} />;
+}
+
+function SiteNavbarContents({ pathname }: { pathname: string }) {
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
@@ -23,11 +27,6 @@ export function SiteNavbar() {
   const menuToggleRef = useRef<HTMLButtonElement>(null);
   const desktopTriggers = useRef<Record<string, HTMLButtonElement | null>>({});
   const closeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  useEffect(() => {
-    setMenuOpen(false);
-    setOpenDropdown(null);
-  }, [pathname]);
 
   useEffect(() => {
     return () => {

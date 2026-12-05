@@ -9,12 +9,12 @@ import {
   createAdminSessionToken,
   readAdminSessionToken,
 } from "@/lib/admin/session";
-import {
-  clearLoginFailures,
-  isLoginRateLimited,
-  recordLoginFailure,
-  shouldAuditRateLimit,
-} from "@/lib/admin/login-rate-limit";
+import { getTrustedClientIp } from "@/lib/rate-limit/identifiers";
+import { getRateLimitPolicies } from "@/lib/rate-limit/service";
+import type {
+  LoginReservationResult,
+  RateLimitReservation,
+} from "@/lib/rate-limit/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server-client";
 
 export type LoginFormState = {
@@ -23,9 +23,18 @@ export type LoginFormState = {
 
 const GENERIC_LOGIN_ERROR = "Sign-in failed. Check your credentials or try again later.";
 
-function clientIpFromTrustedHeader(value: string | null): string | undefined {
-  if (!value || value.length > 64 || !/^[\da-fA-F.:]+$/.test(value)) return undefined;
-  return value;
+async function finishLoginRateLimitReservation(
+  policies: ReturnType<typeof getRateLimitPolicies>,
+  reservations: readonly RateLimitReservation[],
+  failed: boolean,
+): Promise<boolean> {
+  try {
+    await policies.finishAdminLogin(reservations, failed);
+    return true;
+  } catch {
+    console.error("Admin login rate-limit state could not be updated.");
+    return false;
+  }
 }
 
 export async function login(
@@ -50,9 +59,24 @@ export async function login(
   }
 
   const requestHeaders = await headers();
-  const clientIp = clientIpFromTrustedHeader(requestHeaders.get("x-real-ip"));
-  if (isLoginRateLimited(email, clientIp)) {
-    if (shouldAuditRateLimit(email, clientIp)) {
+  const clientIp = getTrustedClientIp(requestHeaders);
+  if (!clientIp) {
+    console.error("Admin login was rejected because trusted proxy IP is unavailable.");
+    return { error: GENERIC_LOGIN_ERROR };
+  }
+
+  let rateLimitPolicies: ReturnType<typeof getRateLimitPolicies>;
+  let reservationResult: LoginReservationResult;
+  try {
+    rateLimitPolicies = getRateLimitPolicies();
+    reservationResult = await rateLimitPolicies.reserveAdminLogin(email, clientIp);
+  } catch {
+    console.error("Admin login rate limiting is unavailable.");
+    return { error: GENERIC_LOGIN_ERROR };
+  }
+
+  if (!reservationResult.allowed) {
+    if (reservationResult.shouldAudit) {
       await logAdminAudit({
         action: "login_rate_limited",
         entityType: "admin_user",
@@ -61,6 +85,7 @@ export async function login(
     }
     return { error: GENERIC_LOGIN_ERROR };
   }
+  const { reservations } = reservationResult;
 
   let authenticatedEmail: string;
   try {
@@ -68,13 +93,18 @@ export async function login(
       email,
       password,
     });
-    if (error || !data.user?.email) {
-      if (!error || (error.status ?? 0) < 500) {
-        recordLoginFailure(email, clientIp);
-      } else {
+    if (error) {
+      const authenticationFailed = [400, 401, 403].includes(error.status ?? 0);
+      const finalized = await finishLoginRateLimitReservation(
+        rateLimitPolicies,
+        reservations,
+        authenticationFailed,
+      );
+      if (!authenticationFailed) {
         console.error("Supabase Auth could not process an admin sign-in request.");
         return { error: "Sign-in is temporarily unavailable. Please try again later." };
       }
+      if (!finalized) return { error: GENERIC_LOGIN_ERROR };
       await logAdminAudit({
         action: "login_failed",
         entityType: "admin_user",
@@ -82,8 +112,31 @@ export async function login(
       });
       return { error: GENERIC_LOGIN_ERROR };
     }
+    if (!data.user?.email) {
+      await finishLoginRateLimitReservation(
+        rateLimitPolicies,
+        reservations,
+        false,
+      );
+      console.error("Supabase Auth returned an admin identity without an email.");
+      return { error: GENERIC_LOGIN_ERROR };
+    }
+    if (
+      !(await finishLoginRateLimitReservation(
+        rateLimitPolicies,
+        reservations,
+        false,
+      ))
+    ) {
+      return { error: GENERIC_LOGIN_ERROR };
+    }
     authenticatedEmail = data.user.email.trim().toLowerCase();
   } catch (error) {
+    await finishLoginRateLimitReservation(
+      rateLimitPolicies,
+      reservations,
+      false,
+    );
     console.error(
       "Supabase Auth admin sign-in failed.",
       error instanceof Error ? error.message : "Unknown error",
@@ -105,7 +158,6 @@ export async function login(
     adminUser.status !== "active" ||
     adminUser.userRoles.length === 0
   ) {
-    recordLoginFailure(email, clientIp);
     await logAdminAudit({
       action: "login_failed",
       entityType: "admin_user",
@@ -136,8 +188,14 @@ export async function login(
     });
   });
 
-  clearLoginFailures(email);
   const cookieStore = await cookies();
+  cookieStore.set(adminSessionCookie.name, "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: adminSessionCookie.legacyPath,
+    maxAge: 0,
+  });
   cookieStore.set(adminSessionCookie.name, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -151,6 +209,13 @@ export async function login(
 export async function logout(): Promise<never> {
   const cookieStore = await cookies();
   const token = cookieStore.get(adminSessionCookie.name)?.value;
+  cookieStore.set(adminSessionCookie.name, "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: adminSessionCookie.legacyPath,
+    maxAge: 0,
+  });
   cookieStore.set(adminSessionCookie.name, "", {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -173,6 +238,13 @@ export async function logout(): Promise<never> {
 
 export async function clearAdminSessionAfterPasswordReset(): Promise<void> {
   const cookieStore = await cookies();
+  cookieStore.set(adminSessionCookie.name, "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: adminSessionCookie.legacyPath,
+    maxAge: 0,
+  });
   cookieStore.set(adminSessionCookie.name, "", {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

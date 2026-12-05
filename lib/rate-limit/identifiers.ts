@@ -1,0 +1,37 @@
+import { createHmac } from "node:crypto";
+import { isIP } from "node:net";
+
+export function hashRateLimitIdentifier(
+  scope: string,
+  identifier: string,
+  secret: string,
+): string {
+  if (Buffer.byteLength(secret, "utf8") < 32) {
+    throw new Error("Rate-limit HMAC secret must contain at least 32 bytes.");
+  }
+
+  return createHmac("sha256", secret)
+    .update(`${scope}\0${identifier}`, "utf8")
+    .digest("hex");
+}
+
+export function getTrustedClientIp(headers: Headers): string | null {
+  const value = headers.get("x-real-ip");
+  if (
+    !value ||
+    value.length > 45 ||
+    value !== value.trim() ||
+    value.includes(",") ||
+    isIP(value) === 0
+  ) {
+    return null;
+  }
+
+  if (isIP(value) === 4) return value;
+
+  try {
+    return new URL(`http://[${value}]/`).hostname.slice(1, -1).toLowerCase();
+  } catch {
+    return null;
+  }
+}

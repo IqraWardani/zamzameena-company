@@ -1,9 +1,9 @@
 import {
-  DEFAULT_EVENT_TIMEZONE,
+  DEFAULT_TIMEZONE,
   dateTimeInputValues,
   localDateTimeToIso,
-  slugifyEventName,
-} from "@/lib/admin/event-datetime";
+  slugify,
+} from "@/lib/shared/date-time";
 import {
   MAX_KEY_VISUAL_BYTES,
   validateKeyVisual,
@@ -32,6 +32,7 @@ export type MediaSortOption = (typeof MEDIA_SORT_OPTIONS)[number];
 export const MEDIA_PAGE_SIZE = 12;
 export const MAX_MEDIA_GALLERY_FILES = 10;
 export const MAX_MEDIA_IMAGE_BYTES = MAX_KEY_VISUAL_BYTES;
+export const MAX_MEDIA_UPLOAD_BYTES = MAX_MEDIA_IMAGE_BYTES;
 
 export const MEDIA_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -59,8 +60,21 @@ export type ValidatedMediaImage = {
   originalFilename: string;
 };
 
+export function validateMediaUploadSize(
+  coverFile: ValidatedMediaImage | null,
+  galleryFiles: readonly ValidatedMediaImage[],
+): string | null {
+  const totalBytes =
+    (coverFile?.bytes.byteLength ?? 0) +
+    galleryFiles.reduce((total, file) => total + file.bytes.byteLength, 0);
+
+  return totalBytes > MAX_MEDIA_UPLOAD_BYTES
+    ? "Ukuran total Cover Image dan seluruh gambar galeri maksimal 8 MB."
+    : null;
+}
+
 export function slugifyMediaTitle(title: string): string {
-  return slugifyEventName(title);
+  return slugify(title);
 }
 
 export function isMediaUuid(value: string): boolean {
@@ -88,7 +102,7 @@ export function normalizeMediaSort(value?: string): MediaSortOption {
 export function formatMediaPublishDateTimeInput(
   value: Date | string | null | undefined,
 ): string {
-  const parts = dateTimeInputValues(value, DEFAULT_EVENT_TIMEZONE);
+  const parts = dateTimeInputValues(value, DEFAULT_TIMEZONE);
   return parts.date && parts.time ? `${parts.date}T${parts.time}` : "";
 }
 
@@ -100,7 +114,7 @@ function parsePublishDateInput(raw: string): Date | null | "invalid" {
     ? `${trimmed}T00:00`
     : trimmed;
 
-  const iso = localDateTimeToIso(normalized, DEFAULT_EVENT_TIMEZONE);
+  const iso = localDateTimeToIso(normalized, DEFAULT_TIMEZONE);
   if (!iso) return "invalid";
 
   const date = new Date(iso);

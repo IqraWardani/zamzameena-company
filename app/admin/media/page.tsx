@@ -5,7 +5,7 @@ import { AdminSuccessPopup } from "@/components/admin/admin-success-popup";
 import { MediaDashboardShell } from "@/components/admin/media/media-dashboard-shell";
 import { MediaRowActions } from "@/components/admin/media/media-row-actions";
 import { requireAdminPermission } from "@/lib/admin/authorization";
-import { DEFAULT_EVENT_TIMEZONE } from "@/lib/admin/event-datetime";
+import { DEFAULT_TIMEZONE } from "@/lib/shared/date-time";
 import { getAdminMediaDashboardData } from "@/lib/media/queries";
 import { MEDIA_PERMISSIONS } from "@/lib/media/validation";
 
@@ -25,7 +25,7 @@ function formatMediaDate(date: Date | null): string {
   return new Intl.DateTimeFormat("id-ID", {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: DEFAULT_EVENT_TIMEZONE,
+    timeZone: DEFAULT_TIMEZONE,
   }).format(date);
 }
 

@@ -4,18 +4,21 @@ import Image from "next/image";
 import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import type { MediaFormActionState } from "@/app/admin/media/actions";
-import { slugifyEventName } from "@/lib/admin/event-datetime";
+import { slugify } from "@/lib/shared/date-time";
 import {
   isSupportedKeyVisualMetadata,
   MAX_KEY_VISUAL_BYTES,
 } from "@/lib/key-visual/validation";
+import {
+  MAX_MEDIA_GALLERY_FILES,
+  MAX_MEDIA_UPLOAD_BYTES,
+} from "@/lib/media/validation";
 import type {
   AdminMediaEditPost,
   MediaCategoryItem,
 } from "@/lib/media/queries";
 
 const initialState: MediaFormActionState = {};
-const MAX_GALLERY_SELECTION = 10;
 
 export function MediaPostForm({
   mode,
@@ -48,7 +51,9 @@ export function MediaPostForm({
 
   const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
   const [coverError, setCoverError] = useState("");
+  const [coverSelectionBytes, setCoverSelectionBytes] = useState(0);
   const [galleryNames, setGalleryNames] = useState<string[]>([]);
+  const [gallerySelectionBytes, setGallerySelectionBytes] = useState(0);
   const [galleryError, setGalleryError] = useState("");
 
   useEffect(() => {
@@ -59,7 +64,7 @@ export function MediaPostForm({
   function handleTitleChange(nextTitle: string) {
     setTitle(nextTitle);
     if (!slugTouched) {
-      setSlug(slugifyEventName(nextTitle));
+      setSlug(slugify(nextTitle));
     }
   }
 
@@ -70,21 +75,34 @@ export function MediaPostForm({
       URL.revokeObjectURL(coverPreviewUrl);
       setCoverPreviewUrl(null);
     }
-    if (!file) return;
+    if (!file) {
+      setCoverSelectionBytes(0);
+      return;
+    }
 
     if (!isSupportedKeyVisualMetadata(file.name, file.type)) {
       input.value = "";
+      setCoverSelectionBytes(0);
       setCoverError("Pilih file PNG, JPG, atau WEBP yang valid.");
       return;
     }
 
     if (!file.size || file.size > MAX_KEY_VISUAL_BYTES) {
       input.value = "";
+      setCoverSelectionBytes(0);
       setCoverError("Ukuran Cover Image harus 1 byte hingga 8 MB.");
       return;
     }
 
+    if (file.size + gallerySelectionBytes > MAX_MEDIA_UPLOAD_BYTES) {
+      input.value = "";
+      setCoverSelectionBytes(0);
+      setCoverError("Ukuran total Cover Image dan seluruh gambar galeri maksimal 8 MB.");
+      return;
+    }
+
     setRemoveCover(false);
+    setCoverSelectionBytes(file.size);
     setCoverPreviewUrl(URL.createObjectURL(file));
   }
 
@@ -93,14 +111,16 @@ export function MediaPostForm({
     setGalleryError("");
     if (!fileList || fileList.length === 0) {
       setGalleryNames([]);
+      setGallerySelectionBytes(0);
       return;
     }
 
     const files = Array.from(fileList);
-    if (files.length > MAX_GALLERY_SELECTION) {
+    if (files.length > MAX_MEDIA_GALLERY_FILES) {
       input.value = "";
-      setGalleryError(`Maksimal ${MAX_GALLERY_SELECTION} file galeri dapat diunggah sekaligus.`);
+      setGalleryError(`Maksimal ${MAX_MEDIA_GALLERY_FILES} file galeri dapat diunggah sekaligus.`);
       setGalleryNames([]);
+      setGallerySelectionBytes(0);
       return;
     }
 
@@ -109,17 +129,29 @@ export function MediaPostForm({
         input.value = "";
         setGalleryError(`${file.name}: Pilih file PNG, JPG, atau WEBP yang valid.`);
         setGalleryNames([]);
+        setGallerySelectionBytes(0);
         return;
       }
       if (!file.size || file.size > MAX_KEY_VISUAL_BYTES) {
         input.value = "";
         setGalleryError(`File "${file.name}" harus berukuran 1 byte hingga 8 MB.`);
         setGalleryNames([]);
+        setGallerySelectionBytes(0);
         return;
       }
     }
 
+    const totalGalleryBytes = files.reduce((total, file) => total + file.size, 0);
+    if (coverSelectionBytes + totalGalleryBytes > MAX_MEDIA_UPLOAD_BYTES) {
+      input.value = "";
+      setGalleryError("Ukuran total Cover Image dan seluruh gambar galeri maksimal 8 MB.");
+      setGalleryNames([]);
+      setGallerySelectionBytes(0);
+      return;
+    }
+
     setGalleryNames(files.map((file) => file.name));
+    setGallerySelectionBytes(totalGalleryBytes);
   }
 
   const existingCoverUrl =
@@ -169,7 +201,7 @@ export function MediaPostForm({
               className="zas-media-inline-reset"
               onClick={() => {
                 setSlugTouched(false);
-                setSlug(slugifyEventName(title));
+                setSlug(slugify(title));
               }}
               type="button"
             >
@@ -331,7 +363,8 @@ export function MediaPostForm({
           type="file"
         />
         <small className="zas-media-field-help">
-          Opsional. Pilih hingga {MAX_GALLERY_SELECTION} gambar (PNG/JPEG/WebP, maks 8 MB per gambar).
+          Opsional. Pilih hingga {MAX_MEDIA_GALLERY_FILES} gambar (PNG/JPEG/WebP, maks 8 MB per gambar).
+          Ukuran total unggahan termasuk Cover Image maksimal {MAX_MEDIA_UPLOAD_BYTES / (1024 * 1024)} MB.
         </small>
         {galleryNames.length > 0 && (
           <p className="zas-media-field-help">

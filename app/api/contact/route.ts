@@ -5,6 +5,8 @@ import {
   type ContactInboxRepository,
   type ContactSubmissionInput,
 } from "@/lib/contact/contact-submission";
+import { getTrustedClientIp } from "@/lib/rate-limit/identifiers";
+import { getRateLimitPolicies } from "@/lib/rate-limit/service";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const GENERIC_ACCEPTED = { message: "Thank you, we'll get back to you soon." };
@@ -62,6 +64,39 @@ const contactInboxRepository: ContactInboxRepository = {
 };
 
 export async function POST(request: Request) {
+  const clientIp = getTrustedClientIp(request.headers);
+  if (!clientIp) {
+    console.error("Public contact request was rejected because trusted proxy IP is unavailable.");
+    return NextResponse.json(
+      { error: "This request could not be accepted right now." },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  let rateLimitDecision;
+  try {
+    rateLimitDecision =
+      await getRateLimitPolicies().consumeContactRequest(clientIp);
+  } catch {
+    console.error("Public contact rate limiting is unavailable.");
+    return NextResponse.json(
+      { error: "This request could not be accepted right now." },
+      { status: 503, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  if (!rateLimitDecision.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please try again later." },
+      {
+        status: 429,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": String(rateLimitDecision.retryAfterSeconds),
+        },
+      },
+    );
+  }
+
   const origin = request.headers.get("origin");
   if (!origin || origin !== new URL(request.url).origin) {
     return NextResponse.json(

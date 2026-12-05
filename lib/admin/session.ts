@@ -58,5 +58,6 @@ export async function readAdminSessionToken(
 export const adminSessionCookie = {
   name: COOKIE_NAME,
   durationSeconds: SESSION_DURATION_SECONDS,
-  path: "/admin",
+  path: "/",
+  legacyPath: "/admin",
 } as const;

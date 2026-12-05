@@ -84,6 +84,7 @@ export default async function SalesManagementPage({
         },
       },
       orderBy: [{ position: "asc" }, { person: { fullName: "asc" } }],
+      take: TOTAL_SALES_TARGET,
     }),
     sequenceRowsPromise,
   ]);
