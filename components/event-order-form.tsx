@@ -54,6 +54,75 @@ type ReferralValidationResult =
   | { kind: "registration-unavailable"; status: "upcoming" | "closed" }
   | { kind: "service-error" };
 
+const PAYMENT_FLOW_STEPS = [
+  {
+    number: "01",
+    title: "Registrasi",
+    description: "Isi form dan terima invoice.",
+    icon: (
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+        <rect x="5" y="3" width="14" height="18" rx="2" />
+        <path d="M9 8h6M9 12h6M9 16h3" />
+      </svg>
+    ),
+  },
+  {
+    number: "02",
+    title: "Transfer",
+    description: "Bayar sesuai nominal invoice.",
+    icon: (
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+        <path d="M4 8h15m0 0-3-3m3 3-3 3M20 16H5m0 0 3 3m-3-3 3-3" />
+      </svg>
+    ),
+  },
+  {
+    number: "03",
+    title: "Kirim Bukti",
+    description: "Kirim bukti transfer melalui WhatsApp resmi admin.",
+    icon: (
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+        <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2 1-4a7.5 7.5 0 1 1 16-5.5Z" />
+        <path d="m8 12 2.5 2.5L16 9" />
+      </svg>
+    ),
+  },
+  {
+    number: "04",
+    title: "Verifikasi",
+    description: "Admin memeriksa pembayaran.",
+    icon: (
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+        <path d="m12 3 7 3v5c0 4.5-3 7.7-7 10-4-2.3-7-5.5-7-10V6l7-3Z" />
+        <path d="m9 12 2 2 4-4" />
+      </svg>
+    ),
+  },
+  {
+    number: "05",
+    title: "Status PAID",
+    description: "Status PAID diberikan setelah pembayaran disetujui admin.",
+    icon: (
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8 12 2.5 2.5L16 9" />
+      </svg>
+    ),
+  },
+  {
+    number: "06",
+    title: "Ambil Undangan",
+    description: "Ambil undangan fisik saat acara dengan membawa KTP asli.",
+    icon: (
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <circle cx="9" cy="11" r="2" />
+        <path d="M6 16c.8-1.6 4.2-1.6 5 0m3-4h4m-4 3h4" />
+      </svg>
+    ),
+  },
+] as const;
+
 const EMPTY_VALUES: ParticipantValues = {
   fullName: "",
   email: "",
@@ -873,16 +942,18 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
                 </button>
               </form>
 
-              <div className="zas-event-order-flow">
-                <p className="zas-event-eyebrow">ALUR PEMBAYARAN</p>
-                <ol>
-                  {["Lakukan registrasi dan terima invoice", "Transfer sesuai invoice", "Kirim bukti transfer via WhatsApp resmi", "Verifikasi pembayaran oleh admin", "Status PAID setelah disetujui admin", "Ambil undangan fisik saat acara"].map(
-                    (step) => (
-                      <li key={step}>{step}</li>
-                    ),
-                  )}
-                </ol>
-              </div>
+              {!usesSmartReferralSearch && (
+                <div className="zas-event-order-flow">
+                  <p className="zas-event-eyebrow">ALUR PEMBAYARAN</p>
+                  <ol>
+                    {["Lakukan registrasi dan terima invoice", "Transfer sesuai invoice", "Kirim bukti transfer via WhatsApp resmi", "Verifikasi pembayaran oleh admin", "Status PAID setelah disetujui admin", "Ambil undangan fisik saat acara"].map(
+                      (step) => (
+                        <li key={step}>{step}</li>
+                      ),
+                    )}
+                  </ol>
+                </div>
+              )}
               {!isFree && (
                 <p className="zas-event-privacy-note">
                   Bukti transfer dikirim melalui WhatsApp resmi admin. Tidak perlu mengirim foto KTP; peserta cukup membawa KTP asli saat menghadiri acara. Status PAID hanya diberikan setelah verifikasi manual admin.
@@ -892,6 +963,25 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
           )}
         </section>
         <PaymentAccountCard />
+        {usesSmartReferralSearch && state.registrationNumber && state.invoiceNumber && (
+          <section aria-labelledby="zas-event-payment-steps-heading" className="zas-event-payment-steps">
+            <h3 id="zas-event-payment-steps-heading">ALUR PEMBAYARAN</h3>
+            <ol>
+              {PAYMENT_FLOW_STEPS.map((step) => (
+                <li key={step.number}>
+                  <span className="zas-event-payment-step-icon">{step.icon}</span>
+                  <div className="zas-event-payment-step-content">
+                    <div className="zas-event-payment-step-heading">
+                      <span className="zas-event-payment-step-number">{step.number}</span>
+                      <strong>{step.title}</strong>
+                    </div>
+                    <p>{step.description}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
       </div>
 
       <aside aria-label="Preview invoice" className="zas-event-order-summary zas-invoice-preview">
@@ -935,7 +1025,8 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
           <span>Harga setelah diskon</span>
           <strong>{state.invoicePreview ? formatPrice(state.invoicePreview.discountedAmount, state.invoicePreview.currency) : price}</strong>
         </div>
-        {state.invoicePreview?.transferCode !== null &&
+        {state.invoiceId &&
+          state.invoicePreview?.transferCode !== null &&
           state.invoicePreview?.transferCode !== undefined && (
             <div className="zas-invoice-amount">
               <span>Kode unik transfer</span>
@@ -943,8 +1034,14 @@ export function EventOrderForm({ eventSlug, eventName, ticket, backHref, initial
             </div>
           )}
         <div className="zas-invoice-total">
-          <span>Total transfer — sesuai nominal invoice</span>
-          <strong>{state.invoicePreview ? formatPrice(state.invoicePreview.amountDue, state.invoicePreview.currency) : price}</strong>
+          <span>Total transfer</span>
+          <strong>
+            {state.invoicePreview
+              ? formatPrice(state.invoicePreview.amountDue, state.invoicePreview.currency)
+              : state.invoiceId
+                ? "Tersedia di invoice resmi"
+                : price}
+          </strong>
         </div>
         {state.invoiceId && (
           <p className="zas-invoice-note" role="note">

@@ -6454,6 +6454,38 @@ body:has(.zas-admin-route) {
   color-scheme: light;
 }
 
+.zas-event-order-form-sps input:not([type="hidden"]):not([type="checkbox"]):hover,
+.zas-event-order-form-sps input:not([type="hidden"]):not([type="checkbox"]):focus,
+.zas-event-order-form-sps input:not([type="hidden"]):not([type="checkbox"]):disabled,
+.zas-event-order-form-sps select:hover,
+.zas-event-order-form-sps select:focus,
+.zas-event-order-form-sps select:disabled,
+.zas-event-order-form-sps textarea:hover,
+.zas-event-order-form-sps textarea:focus,
+.zas-event-order-form-sps textarea:disabled {
+  background: #ffffff;
+  color: #111111;
+  color-scheme: light;
+}
+
+.zas-event-order-form-sps input:not([type="hidden"]):not([type="checkbox"]):-webkit-autofill,
+.zas-event-order-form-sps input:not([type="hidden"]):not([type="checkbox"]):-webkit-autofill:hover,
+.zas-event-order-form-sps input:not([type="hidden"]):not([type="checkbox"]):-webkit-autofill:focus {
+  background: #ffffff;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+  box-shadow: 0 0 0 1000px #ffffff inset;
+  -webkit-text-fill-color: #111111;
+  caret-color: #111111;
+}
+
+.zas-event-order-form-sps input:not([type="hidden"]):not([type="checkbox"]):autofill {
+  background: #ffffff;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+  box-shadow: 0 0 0 1000px #ffffff inset;
+  -webkit-text-fill-color: #111111;
+  caret-color: #111111;
+}
+
 .zas-event-order-form-sps input::placeholder,
 .zas-event-order-form-sps textarea::placeholder {
   color: #6b7280;
@@ -6627,6 +6659,88 @@ body:has(.zas-admin-route) {
   letter-spacing: 0.12em;
 }
 
+.zas-event-payment-steps {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--zas-line);
+}
+
+.zas-event-payment-steps h3 {
+  margin: 0 0 10px;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.zas-event-payment-steps ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zas-event-payment-steps li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 0;
+}
+
+.zas-event-payment-step-icon {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  color: #D4AF37;
+}
+
+.zas-event-payment-step-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.zas-event-payment-step-content {
+  min-width: 0;
+}
+
+.zas-event-payment-step-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 7px;
+}
+
+.zas-event-payment-step-number {
+  color: #D4AF37;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.zas-event-payment-step-heading strong {
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.zas-event-payment-step-content p {
+  margin: 3px 0 0;
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .zas-event-bank-placeholder {
   padding: 20px;
   border: 1px dashed rgb(127 214 247 / 32%);
@@ -6761,6 +6875,10 @@ body:has(.zas-admin-route) {
 }
 
 .zas-invoice-total {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 8px;
   margin-top: 3px;
   padding: 17px 14px;
   border: 0;
@@ -6777,6 +6895,8 @@ body:has(.zas-admin-route) {
   color: #c46d32;
   font-size: 16px;
   text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .zas-invoice-payment-status {
@@ -7051,6 +7171,10 @@ body:has(.zas-admin-route) {
   .zas-event-order-flow ol {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .zas-event-payment-steps ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 380px) {
@@ -7060,6 +7184,10 @@ body:has(.zas-admin-route) {
 
   .zas-event-order-flow ol {
     gap: 7px;
+  }
+
+  .zas-event-payment-steps ol {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
