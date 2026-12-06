@@ -4,6 +4,7 @@ import { ComingSoonPage } from "@/components/coming-soon-page";
 import { FounderPageContent } from "@/components/founder-page-content";
 import { StandardContentPage } from "@/components/standard-content-page";
 import { managementPages } from "@/data/content-pages";
+import { founderPageEnabled } from "@/data/site-visibility";
 
 type ComingSoonContent = {
   heroTitle: string;
@@ -39,13 +40,17 @@ type ManagementPageProps = {
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return Object.keys(managementPages).map((section) => ({ section }));
+  return Object.keys(managementPages)
+    .filter((section) => founderPageEnabled || section !== "founder")
+    .map((section) => ({ section }));
 }
 
 export async function generateMetadata({
   params,
 }: ManagementPageProps): Promise<Metadata> {
   const { section } = await params;
+  if (section === "founder" && !founderPageEnabled) notFound();
+
   const page = managementPages[section];
 
   if (!page) notFound();
@@ -58,6 +63,8 @@ export async function generateMetadata({
 
 export default async function ManagementPage({ params }: ManagementPageProps) {
   const { section } = await params;
+  if (section === "founder" && !founderPageEnabled) notFound();
+
   const page = managementPages[section];
 
   if (!page) notFound();

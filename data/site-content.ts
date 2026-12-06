@@ -1,3 +1,5 @@
+import { founderPageEnabled } from "@/data/site-visibility";
+
 export type SiteNavigationItem =
   | { label: string; href: string; children?: never }
   | { label: string; href?: never; children: { label: string; href: string }[] };
@@ -19,7 +21,9 @@ export const siteNavigation: SiteNavigationItem[] = [
     label: "Management",
     children: [
       { label: "Struktur", href: "/management/struktur" },
-      { label: "Founder", href: "/management/founder" },
+      ...(founderPageEnabled
+        ? [{ label: "Founder", href: "/management/founder" }]
+        : []),
       { label: "Direksi", href: "/management/direksi" },
       { label: "SDM", href: "/management/sdm" },
     ],
