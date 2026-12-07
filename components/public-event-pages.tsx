@@ -313,9 +313,6 @@ export function EventTicketPage({ event }: { event: PublicEvent }) {
                           <p>{ticket.description}</p>
                         </div>
                       )}
-                      {ticket.capacity !== null && (
-                        <p className="zas-event-ticket-quota">Kapasitas: {ticket.capacity}</p>
-                      )}
                     </div>
                     <div className="zas-event-ticket-card-actions">
                       <span className="zas-event-status">Tersedia</span>
