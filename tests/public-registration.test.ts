@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { Prisma } from "@prisma/client";
 import type { SalesPosition } from "../lib/sales/labels";
 import {
   registerParticipant,
@@ -13,7 +14,10 @@ import {
   createInvoiceNumber,
   getEventYear,
 } from "../lib/registration/invoice-number";
-import { createFallbackInvoice } from "../lib/registration/fallback-invoice";
+import {
+  createFallbackInvoice,
+  type FallbackInvoiceData,
+} from "../lib/registration/fallback-invoice";
 
 const NOW = new Date("2026-11-15T07:00:00.000Z");
 const EVENT_ID = "00000000-0000-4000-8000-000000000001";
@@ -22,8 +26,34 @@ const TICKET_ID = "00000000-0000-4000-8000-000000000003";
 const OTHER_TICKET_ID = "00000000-0000-4000-8000-000000000004";
 const SELLER_ID = "00000000-0000-4000-8000-000000000005";
 
+type InvoiceAmountSnapshot = Pick<
+  Parameters<RegistrationTransaction["createInvoice"]>[0],
+  | "unitPriceAmount"
+  | "quantity"
+  | "subtotalAmount"
+  | "discountAmount"
+  | "amountDue"
+  | "transferCode"
+>;
+
+function assertInvoiceAmountSnapshot(snapshot: InvoiceAmountSnapshot): void {
+  assert.equal(
+    new Prisma.Decimal(snapshot.unitPriceAmount)
+      .mul(snapshot.quantity)
+      .toFixed(2),
+    snapshot.subtotalAmount,
+  );
+  assert.equal(
+    new Prisma.Decimal(snapshot.subtotalAmount)
+      .minus(snapshot.discountAmount)
+      .add(snapshot.transferCode ?? 0)
+      .toFixed(2),
+    snapshot.amountDue,
+  );
+}
+
 test("participant missing-invoice fallback allocates an SPS code in the invoice transaction", async () => {
-  const createdInvoices: Array<Record<string, unknown>> = [];
+  const createdInvoices: FallbackInvoiceData[] = [];
   const transferCodeUsages: Array<Record<string, unknown>> = [];
   let allocationCalls = 0;
   const result = await createFallbackInvoice(
@@ -58,6 +88,9 @@ test("participant missing-invoice fallback allocates an SPS code in the invoice 
   assert.equal(createdInvoices.length, 1);
   assert.equal(createdInvoices[0]?.transferCode, 127);
   assert.equal(createdInvoices[0]?.quantity, 1);
+  const createdInvoice = createdInvoices[0];
+  assert.ok(createdInvoice);
+  assertInvoiceAmountSnapshot(createdInvoice);
   assert.deepEqual(transferCodeUsages, [{
     invoiceId: "invoice-fallback-participant",
     transferCode: 127,
@@ -66,6 +99,7 @@ test("participant missing-invoice fallback allocates an SPS code in the invoice 
 });
 
 test("participant zero-price fallback invoice does not request or store a transfer code", async () => {
+  const createdInvoices: FallbackInvoiceData[] = [];
   let allocationCalls = 0;
   let usageCalls = 0;
   const result = await createFallbackInvoice(
@@ -74,7 +108,10 @@ test("participant zero-price fallback invoice does not request or store a transf
         allocationCalls += 1;
         return 127;
       },
-      createInvoice: async (data) => ({ id: "invoice-fallback-free", ...data }),
+      createInvoice: async (data) => {
+        createdInvoices.push(data);
+        return { id: "invoice-fallback-free", ...data };
+      },
       createInvoiceTransferCodeUsage: async () => {
         usageCalls += 1;
       },
@@ -95,6 +132,10 @@ test("participant zero-price fallback invoice does not request or store a transf
   assert.equal(result.amountDue, "0.00");
   assert.equal(allocationCalls, 0);
   assert.equal(usageCalls, 0);
+  const createdInvoice = createdInvoices[0];
+  assert.ok(createdInvoice);
+  assert.equal(createdInvoice.transferCode, null);
+  assertInvoiceAmountSnapshot(createdInvoice);
 });
 
 function registrationForm(overrides: Record<string, string> = {}): FormData {
@@ -424,6 +465,9 @@ test("SPS orders receive distinct codes and prioritize codes never used before r
       { transferCode: 1, amountDue: "125001.00" },
     ],
   );
+  for (const invoice of repository.invoices) {
+    assertInvoiceAmountSnapshot(invoice);
+  }
   assert.equal(
     repository.transferCodeUsages.filter((usage) => usage.transferCode === 1).length,
     2,
@@ -700,6 +744,7 @@ test("active referral attribution and invoice price snapshots are saved at order
       subtotalAmount: repository.invoices[0]?.subtotalAmount,
       discountAmount: repository.invoices[0]?.discountAmount,
       amountDue: repository.invoices[0]?.amountDue,
+      transferCode: repository.invoices[0]?.transferCode,
     },
     {
       unitPriceAmount: "125000.00",
@@ -707,8 +752,12 @@ test("active referral attribution and invoice price snapshots are saved at order
       subtotalAmount: "125000.00",
       discountAmount: "0.00",
       amountDue: "125000.00",
+      transferCode: null,
     },
   );
+  const invoice = repository.invoices[0];
+  assert.ok(invoice);
+  assertInvoiceAmountSnapshot(invoice);
 });
 
 test("a selected seller ID resolves to the same event membership and referral snapshot", async () => {
@@ -995,6 +1044,22 @@ test("SPS transfer-code advisory lock uses executeRaw for its void result", asyn
     transferCodeSource,
     /pg_advisory_xact_lock\(hashtextextended\(\$\{TRANSFER_CODE_ADVISORY_LOCK_KEY\}, 0\)\)/,
   );
+});
+
+test("invoice snapshot migration accounts for optional transfer codes", async () => {
+  const migration = await readFile(
+    new URL(
+      "../prisma/migrations/20261207_0012_invoice_transfer_code_snapshot_amounts/migration.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(migration, /unit_price_amount \* quantity = subtotal_amount/);
+  assert.match(
+    migration,
+    /subtotal_amount - discount_amount \+ COALESCE\(transfer_code, 0\) = amount_due/,
+  );
+  assert.match(migration, /\)\s+NOT VALID;/);
 });
 
 test("independent Marketing referral codes attribute registrations without ARM or Branch Manager", async () => {

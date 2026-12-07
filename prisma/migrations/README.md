@@ -62,3 +62,10 @@ A Paid code is released only after 336 hours from admin verification; Pending,
 rejected, cancelled, void, and expired codes remain reserved. Neither migration has been
 applied by this code change; apply and test them only in a verified disposable or
 staging PostgreSQL database before deployment.
+
+`20261207_0012_invoice_transfer_code_snapshot_amounts` updates the invoice snapshot
+check so `amount_due` includes the optional transfer code while preserving the
+unit-price, quantity, and subtotal equation. The replacement check is `NOT VALID` to
+leave existing invoice rows untouched; PostgreSQL enforces it for subsequent inserts
+and updates. Validate existing rows separately after reviewing them in a verified
+non-production database.
