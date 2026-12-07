@@ -17,6 +17,10 @@ import { isSalesPosition } from "@/lib/sales/hierarchy";
 import { SALES_POSITION_LABELS, type SalesPosition } from "@/lib/sales/labels";
 import { calculateSalesTargetAchievement } from "@/lib/sales/target-achievement";
 import { saveSalesMember } from "@/lib/sales/actions";
+import {
+  getActiveSalesActivityWhere,
+  isActiveSalesTransaction,
+} from "@/lib/sales/activity-filters";
 
 export type SalesPageSearchParams = {
   eventId?: string;
@@ -82,11 +86,21 @@ function loadSalesPerformanceRows(eventId: string): Promise<SalesPerformanceRow[
     INNER JOIN sales_persons AS person ON person.id = member.person_id
     LEFT JOIN registrations AS registration
       ON registration.seller_member_id = member.id
+      AND registration.status <> 'cancelled'
     LEFT JOIN invoices AS invoice ON invoice.registration_id = registration.id
     LEFT JOIN (
-      SELECT sales_member_id, SUM(amount) AS total
-      FROM sales_commissions
-      GROUP BY sales_member_id
+      SELECT commission.sales_member_id, SUM(commission.amount) AS total
+      FROM sales_commissions AS commission
+      INNER JOIN registrations AS commission_registration
+        ON commission_registration.id = commission.registration_id
+      LEFT JOIN invoices AS commission_invoice
+        ON commission_invoice.id = commission.invoice_id
+      WHERE commission_registration.status <> 'cancelled'
+        AND (
+          commission.invoice_id IS NULL
+          OR commission_invoice.status <> 'void'
+        )
+      GROUP BY commission.sales_member_id
     ) AS commission ON commission.sales_member_id = member.id
     WHERE member.event_id = ${eventId}::uuid
     GROUP BY
@@ -250,6 +264,7 @@ async function SalesStatisticsSection({
         INNER JOIN registrations AS registration
           ON registration.id = invoice.registration_id
         WHERE registration.event_id = ${event.id}::uuid
+          AND registration.status <> 'cancelled'
           AND invoice.status = 'paid'
           AND invoice.paid_at IS NOT NULL
         GROUP BY registration.seller_member_id, sale_date
@@ -263,7 +278,9 @@ async function SalesStatisticsSection({
         where: {
           status: "paid",
           paidAt: { not: null },
-          registration: { is: { eventId: event.id } },
+          registration: {
+            is: { eventId: event.id, status: { not: "cancelled" } },
+          },
         },
         _sum: { quantity: true },
       }),
@@ -658,9 +675,9 @@ async function SalesActivitySections({
   canManage: boolean;
   event: SalesEvent;
 }) {
-  const [registrations, ledger] = await Promise.all([
+  const [registrationRows, ledger] = await Promise.all([
     prisma.registration.findMany({
-      where: { eventId: event.id },
+      where: getActiveSalesActivityWhere(event.id),
       select: {
         id: true,
         registrationNumber: true,
@@ -700,6 +717,12 @@ async function SalesActivitySections({
       take: 50,
     }),
   ]);
+  const registrations = registrationRows.filter((registration) =>
+    isActiveSalesTransaction(
+      registration.status,
+      registration.invoices[0]?.status ?? null,
+    ),
+  );
   const correctedRegistrationRows = registrations.length
     ? await prisma.auditLog.findMany({
       where: {

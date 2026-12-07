@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { Prisma } from "@prisma/client";
+import {
+  getActiveSalesActivityWhere,
+  isActiveSalesTransaction,
+} from "../lib/sales/activity-filters";
 import {
   buildAttributionCommissionAdjustments,
   calculateSalesCommission,
@@ -217,6 +222,37 @@ test("sales trend filters follow current member attribution while all-member tot
   assert.deepEqual(selectSalesTrend(after, "sales-a"), [{ date: "2026-11-20", tickets: 9 }]);
   assert.deepEqual(selectSalesTrend(after, "sales-b"), [{ date: "2026-11-20", tickets: 6 }]);
   assert.deepEqual(selectSalesTrend(after, "all"), [{ date: "2026-11-20", tickets: 15 }]);
+});
+
+test("sales activity excludes cancelled registrations and void invoices only", () => {
+  assert.equal(isActiveSalesTransaction("cancelled", "pending"), false);
+  assert.equal(isActiveSalesTransaction("pending_payment", "void"), false);
+  assert.equal(isActiveSalesTransaction("pending_payment", "pending"), true);
+  assert.equal(isActiveSalesTransaction("confirmed", "paid"), true);
+  assert.equal(isActiveSalesTransaction("pending_payment", null), true);
+  assert.deepEqual(getActiveSalesActivityWhere("event-1"), {
+    eventId: "event-1",
+    status: { not: "cancelled" },
+    invoices: { none: { status: "void" } },
+  });
+});
+
+test("sales statistics and activity queries exclude cancelled registrations and void invoices", async () => {
+  const source = await readFile(
+    new URL("../components/admin/sales-dashboard-sections.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /registration\.status <> 'cancelled'/);
+  assert.match(source, /commission_registration\.status <> 'cancelled'/);
+  assert.match(
+    source,
+    /commission\.invoice_id IS NULL\s+OR commission_invoice\.status <> 'void'/,
+  );
+  assert.match(
+    source,
+    /registration:\s*\{\s*is:\s*\{\s*eventId: event\.id,\s*status: \{ not: "cancelled" \}/,
+  );
+  assert.match(source, /where: getActiveSalesActivityWhere\(event\.id\)/);
 });
 
 test("event target achievement handles ordinary, over-quota, and unavailable targets", () => {
