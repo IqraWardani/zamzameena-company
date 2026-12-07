@@ -978,6 +978,25 @@ test("the public registration page has no participant or registration lookup pro
   assert.match(page, /ticketTypes/);
 });
 
+test("SPS transfer-code advisory lock uses executeRaw for its void result", async () => {
+  const transferCodeSource = await readFile(
+    new URL("../lib/registration/transfer-code.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    transferCodeSource,
+    /transaction\.\$executeRaw\([\s\S]{0,100}pg_advisory_xact_lock/,
+  );
+  assert.doesNotMatch(
+    transferCodeSource,
+    /transaction\.\$queryRaw\([\s\S]{0,100}pg_advisory_xact_lock/,
+  );
+  assert.match(
+    transferCodeSource,
+    /pg_advisory_xact_lock\(hashtextextended\(\$\{TRANSFER_CODE_ADVISORY_LOCK_KEY\}, 0\)\)/,
+  );
+});
+
 test("independent Marketing referral codes attribute registrations without ARM or Branch Manager", async () => {
   const marketingId = "00000000-0000-4000-8000-000000000055";
   const repository = new MemoryRegistrationRepository();

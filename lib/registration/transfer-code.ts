@@ -18,7 +18,7 @@ export async function getDatabaseTimestamp(
 export async function allocateSpsTransferCode(
   transaction: Prisma.TransactionClient,
 ): Promise<number | null> {
-  await transaction.$queryRaw(
+  await transaction.$executeRaw(
     Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${TRANSFER_CODE_ADVISORY_LOCK_KEY}, 0))`,
   );
 
