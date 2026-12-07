@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ManualPaymentConfirmation } from "@/components/admin/manual-payment-confirmation";
 import { PaymentReviewForm } from "@/components/admin/payment-review-form";
 import { WhatsAppMessageButton } from "@/components/admin/whatsapp-message-button";
+import { DeleteRegistrationButton } from "@/components/admin/delete-registration-button";
 
 export type ParticipantManagementRow = {
   id: string;
@@ -27,6 +28,7 @@ export type ParticipantManagementRow = {
   ticketPrice: string;
   ticketCurrency: string;
   paymentStatus: "paid" | "unpaid" | "free" | "inactive";
+  canDeleteRegistration: boolean;
   invoice: {
     number: string;
     legacyNumber: string | null;
@@ -160,6 +162,14 @@ export function ParticipantManagementTable({
                       >
                         Detail
                       </button>
+                      {participant.canDeleteRegistration && (
+                        <DeleteRegistrationButton
+                          participantName={participant.participantName}
+                          registrationId={participant.id}
+                          registrationNumber={participant.registrationNumber}
+                          returnTo={returnTo}
+                        />
+                      )}
                       {participant.paymentStatus === "unpaid" && (
                         paymentVerificationPending && participant.payment ? (
                           <PaymentReviewForm

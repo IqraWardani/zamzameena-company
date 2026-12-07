@@ -9,6 +9,10 @@ import type { AdminSummaryMetric } from "@/components/admin/admin-summary-cards"
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
+import {
+  ADMIN_DELETED_REGISTRATION_REASON,
+  isRegistrationDeletionEligible,
+} from "@/lib/admin/registration-deletion";
 import { getParticipantPaymentStatus, getParticipantPaymentWhere } from "@/lib/payments/participant-status";
 import { REGISTRATION_DETAIL_ANSWER_KEYS } from "@/lib/registration/validation";
 import { prisma } from "@/lib/db";
@@ -95,6 +99,13 @@ export default async function AdminPaymentReviewPage({
     ? Number(params.perPage)
     : 25;
   const requestedPage = boundedInteger(params.page, 1, 1, 1_000_000);
+  const activeRegistrationsWhere: Prisma.RegistrationWhereInput = {
+    eventId: selectedEvent.id,
+    NOT: {
+      status: "cancelled",
+      cancellationReason: ADMIN_DELETED_REGISTRATION_REASON,
+    },
+  };
 
   const [ticketTypes, summary] = await Promise.all([
     prisma.ticketType.findMany({
@@ -103,28 +114,28 @@ export default async function AdminPaymentReviewPage({
       orderBy: [{ name: "asc" }, { id: "asc" }],
     }),
     Promise.all([
-      prisma.registration.count({ where: { eventId: selectedEvent.id } }),
+      prisma.registration.count({ where: activeRegistrationsWhere }),
       prisma.registration.count({
         where: {
-          eventId: selectedEvent.id,
+          ...activeRegistrationsWhere,
           ...getParticipantPaymentWhere("paid"),
         },
       }),
       prisma.registration.count({
         where: {
-          eventId: selectedEvent.id,
+          ...activeRegistrationsWhere,
           ...getParticipantPaymentWhere("unpaid"),
         },
       }),
       prisma.registration.count({
         where: {
-          eventId: selectedEvent.id,
+          ...activeRegistrationsWhere,
           invitationCollection: { isNot: null },
         },
       }),
       prisma.registration.count({
         where: {
-          eventId: selectedEvent.id,
+          ...activeRegistrationsWhere,
           invitationCollection: { is: null },
         },
       }),
@@ -135,7 +146,7 @@ export default async function AdminPaymentReviewPage({
     : "";
 
   const where: Prisma.RegistrationWhereInput = {
-    eventId: selectedEvent.id,
+    ...activeRegistrationsWhere,
     ...(ticketId ? { ticketTypeId: ticketId } : {}),
     ...(requestedInvitation === "collected"
       ? { invitationCollection: { isNot: null } }
@@ -193,6 +204,7 @@ export default async function AdminPaymentReviewPage({
       status: true,
       participantProfile: {
         select: {
+          id: true,
           fullName: true,
           email: true,
           phone: true,
@@ -210,6 +222,7 @@ export default async function AdminPaymentReviewPage({
       invoices: {
         orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
         select: {
+          id: true,
           invoiceNumber: true,
           legacyInvoiceNumber: true,
           status: true,
@@ -242,8 +255,47 @@ export default async function AdminPaymentReviewPage({
           collectedBy: { select: { fullName: true } },
         },
       },
+      tickets: { select: { id: true }, take: 1 },
+      checkIn: { select: { id: true } },
+      salesCommissions: { select: { id: true }, take: 1 },
     },
   });
+
+  const registrationProofDocuments = registrations.length
+    ? await prisma.privateDocument.findMany({
+        where: {
+          kind: "payment_proof",
+          OR: [
+            {
+              ownerType: "registration",
+              ownerId: { in: registrations.map((registration) => registration.id) },
+            },
+            {
+              ownerType: "participant",
+              ownerId: {
+                in: registrations.map((registration) => registration.participantProfile.id),
+              },
+            },
+          ],
+        },
+        select: { ownerType: true, ownerId: true },
+      })
+    : [];
+  const registrationIdsWithPaymentProof = new Set<string>();
+  const registrationIdsByProfile = new Map(
+    registrations.map((registration) => [
+      registration.participantProfile.id,
+      registration.id,
+    ]),
+  );
+  for (const document of registrationProofDocuments) {
+    if (document.ownerType === "registration") {
+      registrationIdsWithPaymentProof.add(document.ownerId);
+    } else if (document.ownerType === "participant") {
+      const registrationId = registrationIdsByProfile.get(document.ownerId);
+      if (registrationId) registrationIdsWithPaymentProof.add(registrationId);
+    }
+  }
 
   const paymentIds = registrations.flatMap((registration) =>
     registration.invoices.flatMap((invoice) =>
@@ -353,6 +405,29 @@ export default async function AdminPaymentReviewPage({
             collectorName: registration.invitationCollection.collectedBy.fullName,
           }
         : null,
+      canDeleteRegistration: isRegistrationDeletionEligible({
+        id: registration.id,
+        eventId: selectedEvent.id,
+        registrationNumber: registration.registrationNumber,
+        participantProfileId: registration.participantProfile.id,
+        status: registration.status,
+        ticketPrice: registration.ticketType.priceAmount.toString(),
+        invoices: registration.invoices.map((item) => ({
+          id: item.id,
+          status: item.status,
+          amountDue: item.amountDue.toString(),
+          transferCode: item.transferCode,
+          payments: item.payments.map((claim) => ({
+            id: claim.id,
+            status: claim.status,
+          })),
+        })),
+        hasPaymentProof: registrationIdsWithPaymentProof.has(registration.id),
+        hasCheckIn: registration.checkIn !== null,
+        hasInvitationCollection: registration.invitationCollection !== null,
+        hasTicket: registration.tickets.length > 0,
+        hasSalesCommission: registration.salesCommissions.length > 0,
+      }),
     };
   });
 
@@ -420,6 +495,11 @@ export default async function AdminPaymentReviewPage({
       {params.notice === "payment-confirmed" && (
         <p className="zas-payment-message zas-participant-success-notice" role="status">
           Pembayaran berhasil diverifikasi. Status peserta dan tiket telah diperbarui.
+        </p>
+      )}
+      {params.notice === "registration-deleted" && (
+        <p className="zas-payment-message zas-participant-success-notice" role="status">
+          Registrasi berhasil dihapus.
         </p>
       )}
 

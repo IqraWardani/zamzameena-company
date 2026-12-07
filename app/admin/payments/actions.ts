@@ -5,6 +5,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import {
+  ADMIN_DELETED_REGISTRATION_REASON,
+  softDeleteUnpaidRegistration,
+  type RegistrationDeletionDatabase,
+  type RegistrationDeletionResult,
+  type RegistrationDeletionTransaction,
+} from "@/lib/admin/registration-deletion";
+import {
   isPaymentAmountEqual,
   isValidPaymentReviewTransition,
   reviewTargetStatus,
@@ -32,26 +39,229 @@ const PAYMENT_REVIEW_PERMISSION = "payments.review";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function getPaymentReturnPath(formData: FormData): string {
+function getPaymentReturnPath(
+  formData: FormData,
+  notice = "payment-confirmed",
+): string {
   const requestedPath = formData.get("returnTo");
   if (typeof requestedPath !== "string") {
-    return "/admin/payments?notice=payment-confirmed";
+    return `/admin/payments?notice=${notice}`;
   }
   try {
     const url = new URL(requestedPath, "http://localhost");
     if (url.origin !== "http://localhost" || url.pathname !== "/admin/payments") {
-      return "/admin/payments?notice=payment-confirmed";
+      return `/admin/payments?notice=${notice}`;
     }
-    url.searchParams.set("notice", "payment-confirmed");
+    url.searchParams.set("notice", notice);
     return `${url.pathname}${url.search}`;
   } catch {
-    return "/admin/payments?notice=payment-confirmed";
+    return `/admin/payments?notice=${notice}`;
   }
 }
 
 function isNextRedirectSignal(error: unknown): boolean {
   if (!error || typeof error !== "object" || !("digest" in error)) return false;
   return typeof error.digest === "string" && error.digest.startsWith("NEXT_REDIRECT;");
+}
+
+function prismaRegistrationDeletionTransaction(
+  transaction: Prisma.TransactionClient,
+): RegistrationDeletionTransaction {
+  return {
+    lockRegistration: async (registrationId) => {
+      await transaction.$queryRaw<{ id: string }[]>(
+        Prisma.sql`SELECT id FROM registrations WHERE id = ${registrationId}::uuid FOR UPDATE`,
+      );
+    },
+    findRegistration: async (registrationId) => {
+      const registration = await transaction.registration.findUnique({
+        where: { id: registrationId },
+        select: {
+          id: true,
+          eventId: true,
+          registrationNumber: true,
+          participantProfileId: true,
+          status: true,
+          ticketType: { select: { priceAmount: true } },
+          invoices: {
+            select: {
+              id: true,
+              status: true,
+              amountDue: true,
+              transferCode: true,
+              payments: { select: { id: true, status: true } },
+            },
+          },
+          tickets: { select: { id: true }, take: 1 },
+          checkIn: { select: { id: true } },
+          invitationCollection: { select: { id: true } },
+          salesCommissions: { select: { id: true }, take: 1 },
+        },
+      });
+      if (!registration) return null;
+
+      const paymentIds = registration.invoices.flatMap((invoice) =>
+        invoice.payments.map((payment) => payment.id),
+      );
+      const proofOwners: Prisma.PrivateDocumentWhereInput[] = [
+        { ownerType: "registration", ownerId: registration.id },
+        { ownerType: "participant", ownerId: registration.participantProfileId },
+      ];
+      if (paymentIds.length > 0) {
+        proofOwners.push({ ownerType: "payment", ownerId: { in: paymentIds } });
+      }
+      const paymentProof = await transaction.privateDocument.findFirst({
+        where: { kind: "payment_proof", OR: proofOwners },
+        select: { id: true },
+      });
+
+      return {
+        id: registration.id,
+        eventId: registration.eventId,
+        registrationNumber: registration.registrationNumber,
+        participantProfileId: registration.participantProfileId,
+        status: registration.status,
+        ticketPrice: registration.ticketType.priceAmount.toString(),
+        invoices: registration.invoices.map((invoice) => ({
+          id: invoice.id,
+          status: invoice.status,
+          amountDue: invoice.amountDue.toString(),
+          transferCode: invoice.transferCode,
+          payments: invoice.payments,
+        })),
+        hasPaymentProof: paymentProof !== null,
+        hasCheckIn: registration.checkIn !== null,
+        hasInvitationCollection: registration.invitationCollection !== null,
+        hasTicket: registration.tickets.length > 0,
+        hasSalesCommission: registration.salesCommissions.length > 0,
+      };
+    },
+    isAdminAuthorized: async (adminUserId, eventId) => {
+      const admin = await transaction.adminUser.findFirst({
+        where: {
+          id: adminUserId,
+          status: "active",
+          eventAssignments: { some: { eventId } },
+          userRoles: {
+            some: {
+              role: {
+                permissions: {
+                  some: { permission: { code: PAYMENT_REVIEW_PERMISSION } },
+                },
+              },
+            },
+          },
+        },
+        select: { id: true },
+      });
+      return admin !== null;
+    },
+    getTimestamp: () => getDatabaseTimestamp(transaction),
+    cancelRegistration: async ({ registrationId, cancelledAt, cancellationReason }) => {
+      const result = await transaction.registration.updateMany({
+        where: { id: registrationId, status: "pending_payment" },
+        data: { status: "cancelled", cancelledAt, cancellationReason },
+      });
+      if (result.count !== 1) {
+        throw new Error("Registration state changed during cancellation.");
+      }
+    },
+    voidInvoice: async ({ invoiceId, voidedAt, voidReason }) => {
+      const result = await transaction.invoice.updateMany({
+        where: { id: invoiceId, status: "pending" },
+        data: { status: "void", voidedAt, voidReason },
+      });
+      if (result.count !== 1) {
+        throw new Error("Invoice state changed during registration cancellation.");
+      }
+    },
+    voidTransferCodeUsage: (invoiceId, transferCode) =>
+      updateInvoiceTransferCodeUsage(transaction, {
+        invoiceId,
+        transferCode,
+        status: "void",
+      }),
+    deactivateInvitationCodes: async (registrationId) => {
+      await transaction.invitationCode.updateMany({
+        where: { registrationId, isActive: true },
+        data: { isActive: false },
+      });
+    },
+    recordAudit: async (input) => {
+      await transaction.auditLog.create({
+        data: {
+          actorAdminUserId: input.actorAdminUserId,
+          eventId: input.eventId,
+          entityType: "registration",
+          entityId: input.registrationId,
+          action: "registration_soft_deleted",
+          metadata: {
+            registrationNumber: input.registrationNumber,
+            invoiceIds: input.invoiceIds,
+            reason: ADMIN_DELETED_REGISTRATION_REASON,
+          },
+        },
+      });
+    },
+  };
+}
+
+const prismaRegistrationDeletionDatabase: RegistrationDeletionDatabase = {
+  transaction: (work) =>
+    prisma.$transaction((transaction) =>
+      work(prismaRegistrationDeletionTransaction(transaction)),
+    ),
+};
+
+export type RegistrationDeletionState = {
+  error?: string;
+};
+
+export async function deleteUnpaidRegistration(
+  registrationId: string,
+  _previousState: RegistrationDeletionState,
+  formData: FormData,
+): Promise<RegistrationDeletionState> {
+  if (!UUID_PATTERN.test(registrationId)) {
+    return { error: "Pendaftaran peserta tidak valid." };
+  }
+  const { session, decision } = await requireAdminPermission(
+    PAYMENT_REVIEW_PERMISSION,
+    "/admin/payments",
+  );
+  if (!session) redirect("/admin/login");
+  if (!decision.allowed) redirect("/admin/access-denied");
+
+  let result: RegistrationDeletionResult;
+  try {
+    result = await softDeleteUnpaidRegistration(prismaRegistrationDeletionDatabase, {
+      registrationId,
+      actorAdminUserId: session.id,
+    });
+  } catch (error) {
+    if (isNextRedirectSignal(error)) throw error;
+    console.error("Registration soft deletion transaction failed.");
+    return {
+      error: "Registrasi gagal dihapus. Data tidak diubah; periksa koneksi lalu coba lagi.",
+    };
+  }
+
+  switch (result) {
+    case "not_found":
+      return { error: "Pendaftaran tidak ditemukan." };
+    case "forbidden":
+      return { error: "Izin Anda untuk event ini sudah tidak berlaku." };
+    case "ineligible":
+      return {
+        error: "Registrasi ini tidak memenuhi syarat penghapusan. Tidak ada data yang diubah.",
+      };
+    case "deleted":
+      revalidatePath("/admin/payments");
+      revalidatePath("/admin");
+      revalidatePath("/admin/invitations");
+      revalidatePath("/participant");
+      redirect(getPaymentReturnPath(formData, "registration-deleted"));
+  }
 }
 
 export async function reviewPayment(
