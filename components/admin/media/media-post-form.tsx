@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import type { MediaFormActionState } from "@/app/admin/media/actions";
 import { slugify } from "@/lib/shared/date-time";
 import {
@@ -52,14 +52,25 @@ export function MediaPostForm({
   const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
   const [coverError, setCoverError] = useState("");
   const [coverSelectionBytes, setCoverSelectionBytes] = useState(0);
-  const [galleryNames, setGalleryNames] = useState<string[]>([]);
+  const [galleryPreviews, setGalleryPreviews] = useState<
+    { name: string; url: string }[]
+  >([]);
   const [gallerySelectionBytes, setGallerySelectionBytes] = useState(0);
   const [galleryError, setGalleryError] = useState("");
+  const galleryInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!coverPreviewUrl) return;
     return () => URL.revokeObjectURL(coverPreviewUrl);
   }, [coverPreviewUrl]);
+
+  useEffect(() => {
+    return () => {
+      for (const preview of galleryPreviews) {
+        URL.revokeObjectURL(preview.url);
+      }
+    };
+  }, [galleryPreviews]);
 
   function handleTitleChange(nextTitle: string) {
     setTitle(nextTitle);
@@ -110,7 +121,7 @@ export function MediaPostForm({
     const fileList = input.files;
     setGalleryError("");
     if (!fileList || fileList.length === 0) {
-      setGalleryNames([]);
+      setGalleryPreviews([]);
       setGallerySelectionBytes(0);
       return;
     }
@@ -119,7 +130,7 @@ export function MediaPostForm({
     if (files.length > MAX_MEDIA_GALLERY_FILES) {
       input.value = "";
       setGalleryError(`Maksimal ${MAX_MEDIA_GALLERY_FILES} file galeri dapat diunggah sekaligus.`);
-      setGalleryNames([]);
+      setGalleryPreviews([]);
       setGallerySelectionBytes(0);
       return;
     }
@@ -128,14 +139,14 @@ export function MediaPostForm({
       if (!isSupportedKeyVisualMetadata(file.name, file.type)) {
         input.value = "";
         setGalleryError(`${file.name}: Pilih file PNG, JPG, atau WEBP yang valid.`);
-        setGalleryNames([]);
+        setGalleryPreviews([]);
         setGallerySelectionBytes(0);
         return;
       }
       if (!file.size || file.size > MAX_KEY_VISUAL_BYTES) {
         input.value = "";
         setGalleryError(`File "${file.name}" harus berukuran 1 byte hingga 8 MB.`);
-        setGalleryNames([]);
+        setGalleryPreviews([]);
         setGallerySelectionBytes(0);
         return;
       }
@@ -145,12 +156,14 @@ export function MediaPostForm({
     if (coverSelectionBytes + totalGalleryBytes > MAX_MEDIA_UPLOAD_BYTES) {
       input.value = "";
       setGalleryError("Ukuran total Cover Image dan seluruh gambar galeri maksimal 8 MB.");
-      setGalleryNames([]);
+      setGalleryPreviews([]);
       setGallerySelectionBytes(0);
       return;
     }
 
-    setGalleryNames(files.map((file) => file.name));
+    setGalleryPreviews(
+      files.map((file) => ({ name: file.name, url: URL.createObjectURL(file) })),
+    );
     setGallerySelectionBytes(totalGalleryBytes);
   }
 
@@ -354,27 +367,54 @@ export function MediaPostForm({
         <label htmlFor="media-gallery">Gallery / Dokumentasi Tambahan</label>
         <input
           accept="image/png,image/jpeg,image/webp"
+          className="zas-media-gallery-file-input"
           id="media-gallery"
           multiple
           name="galleryImages"
           onChange={(event) => {
             handleGalleryChange(event.currentTarget);
           }}
+          ref={galleryInputRef}
           type="file"
         />
+        <button
+          className="zas-admin-secondary-button"
+          onClick={() => galleryInputRef.current?.click()}
+          type="button"
+        >
+          Tambah Foto
+        </button>
         <small className="zas-media-field-help">
           Opsional. Pilih hingga {MAX_MEDIA_GALLERY_FILES} gambar (PNG/JPEG/WebP, maks 8 MB per gambar).
           Ukuran total unggahan termasuk Cover Image maksimal {MAX_MEDIA_UPLOAD_BYTES / (1024 * 1024)} MB.
         </small>
-        {galleryNames.length > 0 && (
-          <p className="zas-media-field-help">
-            Siap diunggah ({galleryNames.length}): {galleryNames.join(", ")}
-          </p>
-        )}
         {(galleryError || state.fieldErrors?.galleryImages) && (
           <p className="zas-admin-field-error" role="alert">
             {galleryError || state.fieldErrors?.galleryImages}
           </p>
+        )}
+
+        {galleryPreviews.length > 0 && (
+          <div className="zas-media-gallery-existing">
+            <p className="zas-media-field-help">
+              Foto baru yang akan ditambahkan ({galleryPreviews.length}):
+            </p>
+            <div className="zas-media-gallery-grid">
+              {galleryPreviews.map((preview) => (
+                <div className="zas-media-gallery-item" key={preview.url}>
+                  <Image
+                    alt={`Preview ${preview.name}`}
+                    height={112}
+                    loading="lazy"
+                    src={preview.url}
+                    unoptimized
+                    width={168}
+                  />
+                  <span className="zas-media-gallery-filename">{preview.name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
 
         {mode === "edit" &&
@@ -471,13 +511,32 @@ export function MediaPostForm({
         <Link className="zas-admin-secondary-button" href="/admin/media">
           Batal
         </Link>
-        <button className="zas-admin-primary-button" disabled={pending} type="submit">
+        <button
+          className="zas-admin-primary-button"
+          disabled={pending}
+          name={mode === "edit" ? "submitIntent" : undefined}
+          type="submit"
+          value={mode === "edit" ? "save" : undefined}
+        >
           {pending
-            ? "Menyimpan..."
+            ? "Memproses..."
             : mode === "create"
               ? "Simpan Media"
-              : "Simpan Perubahan"}
+              : status === "draft"
+                ? "Simpan Draft"
+                : "Simpan Perubahan"}
         </button>
+        {mode === "edit" && status === "draft" && (
+          <button
+            className="zas-admin-primary-button zas-media-publish-button"
+            disabled={pending}
+            name="submitIntent"
+            type="submit"
+            value="publish"
+          >
+            {pending ? "Memproses..." : "Publish"}
+          </button>
+        )}
       </div>
     </form>
   );

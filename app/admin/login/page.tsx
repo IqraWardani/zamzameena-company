@@ -16,7 +16,7 @@ export default async function AdminLoginPage({
   searchParams,
 }: AdminLoginPageProps) {
   const session = await getAdminSession();
-  if (session) redirect("/admin");
+  if (session) redirect("/admin/portal");
   const { passwordUpdated } = await searchParams;
 
   return (

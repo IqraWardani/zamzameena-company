@@ -3,17 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "node --import=tsx scripts/cms-test-env.ts dev",
+    "dev:cms-test": "node --import=tsx scripts/cms-test-env.ts dev",
     "build": "node --env-file-if-exists=.env.local ./node_modules/prisma/build/index.js generate --schema=prisma/schema.prisma && next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node --env-file-if-exists=.env.local ./node_modules/prisma/build/index.js generate --schema=prisma/schema.prisma && tsc --noEmit --incremental false",
     "test:auth": "tsx --test tests/admin-access.test.ts tests/admin-events.test.ts",
     "test:registration": "tsx --test tests/public-registration.test.ts",
     "test:invoices": "tsx --test tests/invoices.test.ts",
     "test:whatsapp": "tsx --test tests/whatsapp.test.ts",
     "test:contact": "tsx --test tests/contact-security.test.ts",
     "test:events": "tsx --test tests/public-events.test.ts",
+    "test:media": "tsx --test tests/media-validation.test.ts tests/media-backend.test.ts",
     "test:payments": "tsx --test tests/payments.test.ts",
     "test:participant-management": "tsx --test tests/participant-status.test.ts",
     "test:tickets": "tsx --test tests/tickets-invitations.test.ts",
@@ -26,7 +28,8 @@
     "admin:enable-contact-management": "node --env-file=.env.local --import=tsx scripts/enable-contact-management.ts",
     "prisma:generate": "node --env-file=.env.local ./node_modules/prisma/build/index.js generate --schema=prisma/schema.prisma",
     "prisma:format": "node --env-file=.env.local ./node_modules/prisma/build/index.js format --schema=prisma/schema.prisma",
-    "prisma:migrate:deploy": "node --env-file=.env.local ./node_modules/prisma/build/index.js migrate deploy --schema=prisma/schema.prisma"
+    "prisma:migrate:deploy": "node --env-file=.env.local ./node_modules/prisma/build/index.js migrate deploy --schema=prisma/schema.prisma",
+    "prisma:cms-test": "node --import=tsx scripts/cms-test-env.ts prisma"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1169.0",

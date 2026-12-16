@@ -69,3 +69,7 @@ unit-price, quantity, and subtotal equation. The replacement check is `NOT VALID
 leave existing invoice rows untouched; PostgreSQL enforces it for subsequent inserts
 and updates. Validate existing rows separately after reviewing them in a verified
 non-production database.
+
+`20261209_0013_media_articles_category` adds the built-in `Articles` media category
+only when an equivalent slug or category name is not already present. It adds no
+schema objects and leaves existing categories and article rows unchanged.

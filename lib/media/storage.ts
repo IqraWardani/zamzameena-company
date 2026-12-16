@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { assertCmsTestEnvironment } from "@/lib/config/cms-test-environment";
 import type { KeyVisualContentType } from "@/lib/key-visual/validation";
 
 const MEDIA_OBJECT_PREFIX = "supabase/media/";
@@ -14,6 +15,9 @@ type SupabaseMediaStorageConfig = {
 let cachedStorageConfig: SupabaseMediaStorageConfig | undefined;
 
 function getMediaStorageConfig(): SupabaseMediaStorageConfig {
+  if (process.env.CMS_TEST_MODE !== undefined) {
+    assertCmsTestEnvironment(process.env);
+  }
   if (cachedStorageConfig) return cachedStorageConfig;
 
   const url = process.env.SUPABASE_URL;

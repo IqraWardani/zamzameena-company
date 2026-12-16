@@ -227,32 +227,75 @@ test("login reservations prevent concurrent attempts from exceeding email limit"
   );
 });
 
-test("trusted client IP ignores forwarded headers and rejects malformed real IPs", () => {
-  assert.equal(
-    getTrustedClientIp(new Headers({ "x-forwarded-for": "192.0.2.1" })),
-    null,
-  );
-  assert.equal(
-    getTrustedClientIp(
-      new Headers({
-        "x-real-ip": "192.0.2.1, 198.51.100.2",
-        "x-forwarded-for": "203.0.113.4",
-      }),
-    ),
-    null,
-  );
-  assert.equal(
-    getTrustedClientIp(new Headers({ "x-real-ip": "not-an-ip" })),
-    null,
-  );
-  assert.equal(
-    getTrustedClientIp(new Headers({ "x-real-ip": "192.0.2.1" })),
-    "192.0.2.1",
-  );
-  assert.equal(
-    getTrustedClientIp(new Headers({ "x-real-ip": "2001:DB8::1" })),
-    "2001:db8::1",
-  );
+function withNodeEnv<T>(nodeEnv: string, callback: () => T): T {
+  const previousNodeEnv = process.env.NODE_ENV;
+  Object.defineProperty(process.env, "NODE_ENV", {
+    configurable: true,
+    enumerable: true,
+    value: nodeEnv,
+    writable: true,
+  });
+
+  try {
+    return callback();
+  } finally {
+    if (previousNodeEnv === undefined) {
+      Reflect.deleteProperty(process.env, "NODE_ENV");
+    } else {
+      Object.defineProperty(process.env, "NODE_ENV", {
+        configurable: true,
+        enumerable: true,
+        value: previousNodeEnv,
+        writable: true,
+      });
+    }
+  }
+}
+
+test("development falls back to loopback only when x-real-ip is absent", () => {
+  withNodeEnv("development", () => {
+    assert.equal(getTrustedClientIp(new Headers()), "127.0.0.1");
+    assert.equal(
+      getTrustedClientIp(new Headers({ "x-real-ip": "192.0.2.1" })),
+      "192.0.2.1",
+    );
+    assert.equal(
+      getTrustedClientIp(new Headers({ "x-real-ip": "not-an-ip" })),
+      null,
+    );
+  });
+});
+
+test("production does not fall back when x-real-ip is absent", () => {
+  withNodeEnv("production", () => {
+    assert.equal(getTrustedClientIp(new Headers()), null);
+    assert.equal(
+      getTrustedClientIp(new Headers({ "x-forwarded-for": "192.0.2.1" })),
+      null,
+    );
+  });
+});
+
+test("trusted client IP rejects malformed real IPs", () => {
+  withNodeEnv("development", () => {
+    assert.equal(
+      getTrustedClientIp(
+        new Headers({
+          "x-real-ip": "192.0.2.1, 198.51.100.2",
+          "x-forwarded-for": "203.0.113.4",
+        }),
+      ),
+      null,
+    );
+    assert.equal(
+      getTrustedClientIp(new Headers({ "x-real-ip": "not-an-ip" })),
+      null,
+    );
+    assert.equal(
+      getTrustedClientIp(new Headers({ "x-real-ip": "2001:DB8::1" })),
+      "2001:db8::1",
+    );
+  });
 });
 
 test("HMAC identifiers are scoped, non-reversible, and require a strong secret", () => {

@@ -4,7 +4,9 @@ Company profile PT Zamzameena Ainsa Synergy menggunakan Next.js App Router. Hala
 
 ## Menjalankan aplikasi Next.js
 
-- Jalankan `npm install`, lalu `npm run dev`.
+- Aktifkan OrbStack, lalu jalankan `npm run dev`. Perintah ini memakai stack lokal bernama `zamzameena-company-cms-test` dan membutuhkan Supabase CLI serta `.env.cms-test.local`.
+- Launcher membaca URL, port, dan key aktif dari `supabase stack status` setiap kali dijalankan. Jika stack belum siap, launcher hanya me-resume stack CMS-test tersebut dan menunggu database serta API; stack yang sehat tidak di-restart. Launcher tidak memanggil perintah reset/migrasi atau menghapus data/volume.
+- `npm run dev:cms-test` tetap tersedia sebagai alias. Endpoint dan kredensial CMS-test tidak perlu diperbarui manual saat port stack berubah.
 - Buka `http://localhost:3000`. Halaman tersedia di `/`, `/about`, `/business`, `/product-knowledge`, `/our-strength`, dan `/contact`.
 - Project Next.js tetap menggunakan struktur App Router, sehingga dapat dibangun dengan `npm run build` dan dideploy ke Vercel.
 - Konten halaman `/management/struktur` bersumber dari body `struktur.html` yang dirender di dalam layout Next.js.
@@ -24,13 +26,14 @@ The contact form writes to `contact_submissions` only; it does not create partic
 - Copy `.env.example` to `.env.local`.
 - Update `DATABASE_URL` only in your local environment.
 - Keep the value local to the machine; never commit or share the real connection string.
-- Use the health endpoint to confirm the app is configured without exposing the URL or password: `npm run dev` then `curl -fsS http://localhost:3000/api/health`.
+- With `npm run dev`, the health endpoint confirms the isolated CMS-test runtime without exposing its URL or password: `curl -fsS http://localhost:3000/api/health`. This does not change `.env.local`.
 - Do not run Prisma migrations, resets, truncates, or destructive commands during initial setup. Approved additive migrations are documented below and must be applied only after a database backup.
 
 ### Admin access
 
 - Admin sign-in is available only at `/admin/login`; no admin link is added to public navigation.
 - Set a unique `ADMIN_SESSION_SECRET` in `.env.local` (at least 32 bytes). Generate it locally with `openssl rand -base64 32`; do not share or commit it.
+- The isolated Company CMS test environment uses its own `ADMIN_SESSION_SECRET` in `.env.cms-test.local`; never copy the production or normal-development session secret into the test environment.
 - Provision an administrator only when explicitly intended by running `npm run admin:provision`. The command prompts for name, email, and a hidden password, stores a scrypt password hash, and creates the initial administrator role and permission catalog in a transaction. It does not run as part of build or startup and never prints the password.
 - Admin sign-in uses Supabase Auth and then matches the authenticated email to an active `admin_users` account with an assigned database role before issuing the existing Admin session. Before enabling sign-in or password recovery, invite/provision each existing Admin email in Supabase Auth; existing scrypt hashes cannot be migrated to Supabase, so each account must establish a Supabase password. Configure `NEXT_PUBLIC_SUPABASE_URL` plus `NEXT_PUBLIC_SUPABASE_ANON_KEY`; the anon key is public and the Supabase secret/service-role key must remain server-only. Add `https://zamzameena.com/update-password` to Supabase Auth's allowed redirect URLs and set the Auth password policy to require at least 8 characters. Recovery updates Supabase credentials only and does not create Admin accounts or alter database roles.
 - Admin session cookies are HTTP-only, strict same-site, limited to `/admin`, and expire after eight hours. Permissions and event assignments are reloaded from PostgreSQL for each protected request.

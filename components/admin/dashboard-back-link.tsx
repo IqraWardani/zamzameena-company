@@ -6,7 +6,11 @@ import { usePathname } from "next/navigation";
 export function DashboardBackLink() {
   const pathname = usePathname();
 
-  if (pathname === "/admin" || pathname === "/admin/login") return null;
+  if (
+    pathname === "/admin" ||
+    pathname === "/admin/login" ||
+    pathname === "/admin/portal"
+  ) return null;
 
   return (
     <Link

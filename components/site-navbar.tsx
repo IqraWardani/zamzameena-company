@@ -16,7 +16,7 @@ function menuId(label: string) {
 
 export function SiteNavbar() {
   const pathname = usePathname();
-  return <SiteNavbarContents key={pathname} pathname={pathname} />;
+  return <SiteNavbarContents pathname={pathname} />;
 }
 
 function SiteNavbarContents({ pathname }: { pathname: string }) {
@@ -27,6 +27,7 @@ function SiteNavbarContents({ pathname }: { pathname: string }) {
   const menuToggleRef = useRef<HTMLButtonElement>(null);
   const desktopTriggers = useRef<Record<string, HTMLButtonElement | null>>({});
   const closeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const isNewsArticlePage = pathname.startsWith("/media/zamzameena-news/");
 
   useEffect(() => {
     return () => {
@@ -98,7 +99,7 @@ function SiteNavbarContents({ pathname }: { pathname: string }) {
 
   return (
     <header
-      className={`zas-navbar home-design-navbar${scrolled ? " is-scrolled" : ""}`}
+      className={`zas-navbar home-design-navbar${scrolled ? " is-scrolled" : ""}${isNewsArticlePage ? " is-light-page" : ""}`}
       onKeyDown={closeOnEscape}
       ref={headerRef}
     >

@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { assertCmsTestEnvironment } from "@/lib/config/cms-test-environment";
 import {
   deletePrivateObject,
   readLegacyEventKeyVisualObject,
@@ -17,6 +18,9 @@ type SupabaseStorageConfig = {
 let storageConfig: SupabaseStorageConfig | undefined;
 
 function getSupabaseStorageConfig(): SupabaseStorageConfig {
+  if (process.env.CMS_TEST_MODE !== undefined) {
+    assertCmsTestEnvironment(process.env);
+  }
   if (storageConfig) return storageConfig;
 
   const url = process.env.SUPABASE_URL;

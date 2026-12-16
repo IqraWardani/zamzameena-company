@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { logout } from "@/app/admin/actions";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import { requireAdminPermission } from "@/lib/admin/authorization";
+import { getAvailableAdminDashboardChoices } from "@/lib/admin/dashboard-choices";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { prisma } from "@/lib/db";
 
@@ -32,6 +33,8 @@ export default async function AdminDashboard() {
   if (!decision.allowed) redirect("/admin/access-denied");
 
   const canReadEvents = session.permissions.includes(EVENT_PERMISSIONS.read);
+  const cmsDashboard = getAvailableAdminDashboardChoices(session.permissions)
+    .find((choice) => choice.kind === "cms");
   const canReviewPayments = session.permissions.includes(
     EVENT_PERMISSIONS.reviewPayments,
   );
@@ -111,9 +114,16 @@ export default async function AdminDashboard() {
               Buat Event Baru
             </Link>
           )}
-          <form action={logout}>
-            <button className="zas-admin-logout" type="submit">Keluar</button>
-          </form>
+          <div className="zas-admin-dashboard-action-group">
+            {cmsDashboard && (
+              <Link className="zas-admin-dashboard-switch" href={cmsDashboard.href}>
+                Pindah Dashboard
+              </Link>
+            )}
+            <form action={logout}>
+              <button className="zas-admin-logout" type="submit">Keluar</button>
+            </form>
+          </div>
         </div>
       </header>
 

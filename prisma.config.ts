@@ -1,7 +1,12 @@
 import { config as loadDotenv } from "dotenv";
 import { defineConfig, env } from "prisma/config";
+import { assertCmsTestEnvironment } from "./lib/config/cms-test-environment";
 
-loadDotenv({ path: ".env.local" });
+if (process.env.CMS_TEST_MODE !== undefined) {
+  assertCmsTestEnvironment(process.env);
+} else {
+  loadDotenv({ path: ".env.local" });
+}
 
 export default defineConfig({
   schema: "prisma/schema.prisma",

@@ -280,3 +280,16 @@ export async function validateGalleryImageEntries(
 
   return { files: validatedFiles };
 }
+
+export function selectExistingGalleryImagesToRemove<T extends { id: string }>(
+  existingImages: readonly T[],
+  entries: readonly FormDataEntryValue[],
+): T[] {
+  const requestedIds = new Set(
+    entries.filter(
+      (entry): entry is string =>
+        typeof entry === "string" && isMediaUuid(entry),
+    ),
+  );
+  return existingImages.filter((image) => requestedIds.has(image.id));
+}

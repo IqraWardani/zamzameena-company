@@ -5,6 +5,7 @@ import { FoundersSection } from "@/components/home/founders-section";
 import { HomeHero } from "@/components/home/home-hero";
 import { HomeHighlights } from "@/components/home/home-highlights";
 import { SmartMarketSection } from "@/components/home/smart-market-section";
+import { ZamzameenaNewsSection } from "@/components/home/zamzameena-news-section";
 import { founderPageEnabled } from "@/data/site-visibility";
 
 export const metadata: Metadata = {
@@ -27,6 +28,7 @@ export default function Home() {
         <HomeHighlights />
         <EcosystemSection />
         <SmartMarketSection />
+        <ZamzameenaNewsSection />
         {founderPageEnabled ? <FoundersSection /> : null}
         <CtaBanner variant="home-design" />
       </main>

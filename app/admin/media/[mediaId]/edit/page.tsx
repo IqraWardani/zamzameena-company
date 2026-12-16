@@ -48,9 +48,11 @@ export default async function EditAdminMediaPage({
         title="Edit Media"
       />
 
-      {query.notice === "updated" && (
+      {query.notice === "published" ? (
+        <AdminSuccessPopup message="Artikel berhasil dipublikasikan." />
+      ) : query.notice === "updated" ? (
         <AdminSuccessPopup message="Perubahan media berhasil disimpan." />
-      )}
+      ) : null}
 
       <section className="zas-admin-card zas-admin-wide-card">
         <MediaPostForm

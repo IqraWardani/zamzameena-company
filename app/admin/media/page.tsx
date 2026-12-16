@@ -5,6 +5,7 @@ import { AdminSuccessPopup } from "@/components/admin/admin-success-popup";
 import { MediaDashboardShell } from "@/components/admin/media/media-dashboard-shell";
 import { MediaRowActions } from "@/components/admin/media/media-row-actions";
 import { requireAdminPermission } from "@/lib/admin/authorization";
+import { getAvailableAdminDashboardChoices } from "@/lib/admin/dashboard-choices";
 import { DEFAULT_TIMEZONE } from "@/lib/shared/date-time";
 import { getAdminMediaDashboardData } from "@/lib/media/queries";
 import { MEDIA_PERMISSIONS } from "@/lib/media/validation";
@@ -73,6 +74,8 @@ export default async function AdminMediaPage({ searchParams }: AdminMediaPagePro
   });
 
   const canManage = session.permissions.includes(MEDIA_PERMISSIONS.manage);
+  const switchDashboardHref = getAvailableAdminDashboardChoices(session.permissions)
+    .find((choice) => choice.kind === "event")?.href;
   const hasActiveFilters = Boolean(
     data.filters.q ||
       data.filters.categoryId ||
@@ -82,10 +85,17 @@ export default async function AdminMediaPage({ searchParams }: AdminMediaPagePro
 
   return (
     <main className="zas-admin-page">
-      <MediaDashboardShell canManage={canManage} summary={data.summary} />
+      <MediaDashboardShell
+        canManage={canManage}
+        summary={data.summary}
+        switchDashboardHref={switchDashboardHref}
+      />
 
       {query.notice === "created" && (
         <AdminSuccessPopup message="Media baru berhasil disimpan." />
+      )}
+      {query.notice === "published" && (
+        <AdminSuccessPopup message="Artikel berhasil dipublikasikan." />
       )}
 
       <section aria-label="Filter media" className="zas-admin-card zas-admin-wide-card">
@@ -241,6 +251,7 @@ export default async function AdminMediaPage({ searchParams }: AdminMediaPagePro
                       <MediaRowActions
                         canManage={canManage}
                         isArchived={item.status === "archived"}
+                        isDraft={item.status === "draft"}
                         mediaId={item.id}
                         title={item.title}
                       />

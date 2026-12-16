@@ -203,7 +203,7 @@ export async function login(
     path: adminSessionCookie.path,
     maxAge: adminSessionCookie.durationSeconds,
   });
-  redirect("/admin");
+  redirect("/admin/portal");
 }
 
 export async function logout(): Promise<never> {

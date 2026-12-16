@@ -1,4 +1,11 @@
+import { assertCmsTestEnvironment } from "@/lib/config/cms-test-environment";
+
 export function hasDatabaseUrl(): boolean {
+  if (process.env.CMS_TEST_MODE !== undefined) {
+    assertCmsTestEnvironment(process.env);
+    return true;
+  }
+
   const value = (
     process.env.DATABASE_URL ||
     process.env.POSTGRES_URL ||
@@ -9,6 +16,15 @@ export function hasDatabaseUrl(): boolean {
 }
 
 export function getDatabaseUrl(): string {
+  if (process.env.CMS_TEST_MODE !== undefined) {
+    assertCmsTestEnvironment(process.env);
+    const testDatabaseUrl = process.env.DATABASE_URL?.trim();
+    if (!testDatabaseUrl) {
+      throw new Error("CMS test environment requires DATABASE_URL.");
+    }
+    return testDatabaseUrl;
+  }
+
   let value = (
     process.env.DATABASE_URL ||
     process.env.POSTGRES_URL ||

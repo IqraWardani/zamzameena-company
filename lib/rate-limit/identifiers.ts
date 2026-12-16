@@ -17,8 +17,11 @@ export function hashRateLimitIdentifier(
 
 export function getTrustedClientIp(headers: Headers): string | null {
   const value = headers.get("x-real-ip");
+  if (value === null) {
+    return process.env.NODE_ENV === "development" ? "127.0.0.1" : null;
+  }
+
   if (
-    !value ||
     value.length > 45 ||
     value !== value.trim() ||
     value.includes(",") ||

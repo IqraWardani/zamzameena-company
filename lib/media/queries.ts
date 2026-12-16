@@ -2,8 +2,10 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { buildPublishedMediaWhere } from "@/lib/media/policy";
 import {
   MEDIA_PAGE_SIZE,
+  MEDIA_SLUG_PATTERN,
   isMediaStatusFilter,
   isMediaUuid,
   normalizeMediaSort,
@@ -70,6 +72,18 @@ export type AdminMediaEditPost = {
     sortOrder: number;
   }[];
 };
+
+export type PublicMediaListItem = {
+  title: string;
+  slug: string;
+  excerpt: string | null;
+  publishedAt: Date | null;
+  coverObjectKey: string | null;
+  isFeatured: boolean;
+  category: { slug: string; name: string };
+};
+
+export type PublicMediaHeroItem = Omit<PublicMediaListItem, "isFeatured">;
 
 function orderByForSort(
   sort: MediaSortOption,
@@ -249,20 +263,20 @@ export async function getAdminMediaPostForEdit(
 
 export async function listPublishedMedia(input: {
   categorySlug?: string;
+  excludeSlug?: string;
   page?: number;
   limit?: number;
-}) {
+  now?: Date;
+}): Promise<PublicMediaListItem[]> {
   const limit = Math.min(Math.max(input.limit ?? MEDIA_PAGE_SIZE, 1), 24);
   const page = Math.max(input.page ?? 1, 1);
+  const now = input.now ?? new Date();
 
   return prisma.mediaPost.findMany({
-    where: {
-      status: "published",
-      deletedAt: null,
-      ...(input.categorySlug
-        ? { category: { slug: input.categorySlug, isActive: true } }
-        : {}),
-    },
+    where: buildPublishedMediaWhere(now, {
+      categorySlug: input.categorySlug,
+      excludeSlug: input.excludeSlug,
+    }),
     select: {
       id: true,
       title: true,
@@ -279,14 +293,91 @@ export async function listPublishedMedia(input: {
   });
 }
 
-export async function listFeaturedPublishedMedia(limit = 4) {
-  const cappedLimit = Math.min(Math.max(limit, 1), 12);
+export async function countPublishedMedia(input: {
+  categorySlug?: string;
+  excludeSlug?: string;
+  now?: Date;
+}) {
+  return prisma.mediaPost.count({
+    where: buildPublishedMediaWhere(input.now ?? new Date(), input),
+  });
+}
+
+export async function listLatestPublishedMedia(input: {
+  categorySlug?: string;
+  now?: Date;
+} = {}): Promise<PublicMediaHeroItem[]> {
+  const now = input.now ?? new Date();
   return prisma.mediaPost.findMany({
-    where: {
-      status: "published",
-      isFeatured: true,
-      deletedAt: null,
+    where: buildPublishedMediaWhere(now, {
+      categorySlug: input.categorySlug,
+    }),
+    select: {
+      title: true,
+      slug: true,
+      excerpt: true,
+      publishedAt: true,
+      coverObjectKey: true,
+      category: { select: { slug: true, name: true } },
     },
+    orderBy: [
+      { publishedAt: { sort: "desc", nulls: "last" } },
+      { createdAt: "desc" },
+      { id: "desc" },
+    ],
+    take: 5,
+  });
+}
+
+export type PublicMediaArticle = Omit<PublicMediaListItem, "isFeatured"> & {
+  content: string;
+  galleryImages: {
+    id: string;
+    caption: string | null;
+    originalFilename: string;
+    sortOrder: number;
+  }[];
+};
+
+export async function getPublishedMediaBySlug(slug: string) {
+  if (!slug || slug.length > 180 || !MEDIA_SLUG_PATTERN.test(slug)) {
+    return null;
+  }
+
+  return prisma.mediaPost.findFirst({
+    where: { slug, ...buildPublishedMediaWhere(new Date()) },
+    select: {
+      title: true,
+      slug: true,
+      excerpt: true,
+      content: true,
+      publishedAt: true,
+      coverObjectKey: true,
+      category: { select: { slug: true, name: true } },
+      galleryImages: {
+        select: {
+          id: true,
+          caption: true,
+          originalFilename: true,
+          sortOrder: true,
+        },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      },
+    },
+  });
+}
+
+export async function listFeaturedPublishedMedia(
+  limit = 4,
+  options: { categorySlug?: string; now?: Date } = {},
+) {
+  const cappedLimit = Math.min(Math.max(limit, 1), 12);
+  const now = options.now ?? new Date();
+  return prisma.mediaPost.findMany({
+    where: buildPublishedMediaWhere(now, {
+      categorySlug: options.categorySlug,
+      featured: true,
+    }),
     select: {
       id: true,
       title: true,

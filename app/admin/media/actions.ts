@@ -13,12 +13,20 @@ import {
   uploadMediaImageObject,
 } from "@/lib/media/storage";
 import {
+  applyMediaSubmissionIntent,
+  buildMediaPublishFormData,
+  buildMediaArchiveMutation,
+  isSelectableMediaCategory,
+} from "@/lib/media/policy";
+import {
   isMediaUuid,
   MEDIA_PERMISSIONS,
+  selectExistingGalleryImagesToRemove,
   validateGalleryImageEntries,
   validateMediaUploadSize,
   validateMediaPostFormData,
   validateSingleMediaImageEntry,
+  formatMediaPublishDateTimeInput,
   type ValidatedMediaImage,
 } from "@/lib/media/validation";
 
@@ -126,11 +134,11 @@ export async function createMediaPost(
     };
   }
 
-  const category = await prisma.mediaCategory.findFirst({
-    where: { id: validation.data.categoryId, isActive: true },
-    select: { id: true },
+  const category = await prisma.mediaCategory.findUnique({
+    where: { id: validation.data.categoryId },
+    select: { isActive: true },
   });
-  if (!category) {
+  if (!isSelectableMediaCategory(category)) {
     return {
       error: "Kategori media tidak ditemukan.",
       fieldErrors: { categoryId: "Pilih kategori media yang aktif." },
@@ -252,6 +260,11 @@ export async function createMediaPost(
   }
 
   revalidatePath("/admin/media");
+  if (validation.data.status === "published") {
+    revalidatePath("/media/zamzameena-news");
+    revalidatePath(`/media/zamzameena-news/${validation.data.slug}`);
+    if (validation.data.isFeatured) revalidatePath("/");
+  }
   redirect("/admin/media?notice=created");
 }
 
@@ -273,6 +286,14 @@ export async function updateMediaPost(
     },
     select: {
       id: true,
+      title: true,
+      slug: true,
+      categoryId: true,
+      excerpt: true,
+      content: true,
+      status: true,
+      isFeatured: true,
+      publishedAt: true,
       coverObjectKey: true,
       galleryImages: {
         select: { id: true, objectKey: true, sortOrder: true },
@@ -284,7 +305,31 @@ export async function updateMediaPost(
     return { error: "Media tidak ditemukan atau sudah diarsipkan." };
   }
 
-  const validation = validateMediaPostFormData(formData);
+  const returnToList = formData.get("returnToList") === "1";
+  if (returnToList && formData.get("submitIntent") !== "publish") {
+    return { error: "Aksi publikasi dari daftar tidak valid." };
+  }
+  if (returnToList && existingPost.status !== "draft") {
+    return { error: "Hanya artikel Draft yang dapat dipublikasikan dari daftar." };
+  }
+
+  const updateFormData = returnToList
+    ? buildMediaPublishFormData({
+        title: existingPost.title,
+        slug: existingPost.slug,
+        categoryId: existingPost.categoryId,
+        excerpt: existingPost.excerpt,
+        content: existingPost.content,
+        isFeatured: existingPost.isFeatured,
+        publishedAtInput: formatMediaPublishDateTimeInput(existingPost.publishedAt),
+      })
+    : formData;
+  const submitIntent = applyMediaSubmissionIntent(updateFormData);
+  if (!submitIntent) {
+    return { error: "Aksi publikasi tidak valid." };
+  }
+
+  const validation = validateMediaPostFormData(updateFormData);
   if (!validation.success) {
     return {
       error: validation.error,
@@ -292,11 +337,11 @@ export async function updateMediaPost(
     };
   }
 
-  const category = await prisma.mediaCategory.findFirst({
-    where: { id: validation.data.categoryId, isActive: true },
-    select: { id: true },
+  const category = await prisma.mediaCategory.findUnique({
+    where: { id: validation.data.categoryId },
+    select: { isActive: true },
   });
-  if (!category) {
+  if (!isSelectableMediaCategory(category)) {
     return {
       error: "Kategori media tidak ditemukan.",
       fieldErrors: { categoryId: "Pilih kategori media yang aktif." },
@@ -315,7 +360,7 @@ export async function updateMediaPost(
   }
 
   const coverResult = await validateSingleMediaImageEntry(
-    formData.get("coverImage"),
+    updateFormData.get("coverImage"),
     "Cover Image",
   );
   if ("error" in coverResult) {
@@ -326,7 +371,7 @@ export async function updateMediaPost(
   }
 
   const galleryResult = await validateGalleryImageEntries(
-    formData.getAll("galleryImages"),
+    updateFormData.getAll("galleryImages"),
   );
   if ("error" in galleryResult) {
     return {
@@ -342,14 +387,10 @@ export async function updateMediaPost(
     return { error: uploadSizeError };
   }
 
-  const removeCover = formData.get("removeCover") === "1";
-  const removeGalleryIds = new Set(
-    formData
-      .getAll("removeGalleryIds")
-      .filter((entry): entry is string => typeof entry === "string" && isMediaUuid(entry)),
-  );
-  const removedGalleryRows = existingPost.galleryImages.filter((item) =>
-    removeGalleryIds.has(item.id),
+  const removeCover = updateFormData.get("removeCover") === "1";
+  const removedGalleryRows = selectExistingGalleryImagesToRemove(
+    existingPost.galleryImages,
+    updateFormData.getAll("removeGalleryIds"),
   );
 
   const uploadOutcome = await uploadMediaAssets(
@@ -465,7 +506,26 @@ export async function updateMediaPost(
   await cleanupUploadedKeys(keysToCleanAfterSuccess);
   revalidatePath("/admin/media");
   revalidatePath(`/admin/media/${mediaId}/edit`);
-  redirect(`/admin/media/${mediaId}/edit?notice=updated`);
+  if (
+    existingPost.status === "published" ||
+    validation.data.status === "published"
+  ) {
+    revalidatePath("/media/zamzameena-news");
+    revalidatePath(`/media/zamzameena-news/${existingPost.slug}`);
+    revalidatePath(`/media/zamzameena-news/${validation.data.slug}`);
+  }
+  if (
+    (existingPost.status === "published" && existingPost.isFeatured) ||
+    (validation.data.status === "published" && validation.data.isFeatured)
+  ) {
+    revalidatePath("/");
+  }
+  if (returnToList) {
+    redirect("/admin/media?notice=published");
+  }
+  redirect(
+    `/admin/media/${mediaId}/edit?notice=${submitIntent === "publish" ? "published" : "updated"}`,
+  );
 }
 
 export async function archiveMediaPost(
@@ -481,17 +541,7 @@ export async function archiveMediaPost(
 
   const updated = await prisma.$transaction(async (transaction) => {
     const result = await transaction.mediaPost.updateMany({
-      where: {
-        id: mediaId,
-        deletedAt: null,
-        status: { not: "archived" },
-      },
-      data: {
-        status: "archived",
-        deletedAt: new Date(),
-        isFeatured: false,
-        updatedByAdminUserId: session.id,
-      },
+      ...buildMediaArchiveMutation(mediaId, session.id, new Date()),
     });
     if (result.count === 0) return false;
 

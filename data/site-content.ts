@@ -31,7 +31,7 @@ export const siteNavigation: SiteNavigationItem[] = [
   {
     label: "Media",
     children: [
-      { label: "Zamzameena Live", href: "/media/zamzameena-live" },
+      { label: "Zamzameena News", href: "/media/zamzameena-news" },
       { label: "Social Media", href: "/media/social-media" },
     ],
   },
