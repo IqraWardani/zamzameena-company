@@ -3,6 +3,7 @@ import { AdminSuccessPopup } from "@/components/admin/admin-success-popup";
 import { updateMediaPost } from "@/app/admin/media/actions";
 import { MediaDashboardShell } from "@/components/admin/media/media-dashboard-shell";
 import { MediaPostForm } from "@/components/admin/media/media-post-form";
+import styles from "@/components/admin/media/media-post-form.module.css";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import {
   getAdminMediaPostForEdit,
@@ -54,7 +55,7 @@ export default async function EditAdminMediaPage({
         <AdminSuccessPopup message="Perubahan media berhasil disimpan." />
       ) : null}
 
-      <section className="zas-admin-card zas-admin-wide-card">
+      <section className={`zas-admin-card zas-admin-wide-card ${styles.mediaCard}`}>
         <MediaPostForm
           action={updateMediaPost.bind(null, post.id)}
           categories={categories}

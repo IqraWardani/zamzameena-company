@@ -4,6 +4,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { NewsArticleCard } from "@/components/media/news-article-card";
 import { NewsImage } from "@/components/media/news-image";
+import {
+  getMediaContentDescription,
+  MediaRichContent,
+} from "@/components/media/media-rich-content";
 import styles from "@/components/media/news.module.css";
 import {
   getPublishedMediaBySlug,
@@ -20,8 +24,7 @@ type NewsArticlePageProps = {
 };
 
 function articleDescription(excerpt: string | null, content: string): string {
-  const description =
-    excerpt?.trim() || content.replace(/\s+/g, " ").trim();
+  const description = excerpt?.trim() || content;
   return description.slice(0, 180) || "News and activities from Zamzameena.";
 }
 
@@ -45,7 +48,10 @@ export async function generateMetadata({
   }
 
   const canonicalUrl = `${SITE_ORIGIN}${NEWS_PATH}/${encodeURIComponent(article.slug)}`;
-  const description = articleDescription(article.excerpt, article.content);
+  const description = articleDescription(
+    article.excerpt,
+    getMediaContentDescription(article.content),
+  );
   const imageUrl = article.coverObjectKey
     ? new URL(
         `/api/public/media/image?slug=${encodeURIComponent(article.slug)}`,
@@ -90,12 +96,6 @@ export default async function ZamzameenaNewsArticlePage({
     limit: 3,
     page: 1,
   });
-  const paragraphs = article.content
-    .trim()
-    .split(/\n\s*\n/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean);
-
   return (
     <main className={styles.detailPage} id="main-content">
       <article className={styles.detailInner}>
@@ -140,11 +140,14 @@ export default async function ZamzameenaNewsArticlePage({
         </div>
 
         <div className={styles.articleContent}>
-          {paragraphs.length > 0 ? (
-            paragraphs.map((paragraph, index) => <p key={`${index}-${paragraph}`}>{paragraph}</p>)
-          ) : (
-            <p>Article content is not available.</p>
-          )}
+          <MediaRichContent
+            content={article.content}
+            galleryImages={article.galleryImages.map((image) => ({
+              id: image.id,
+              caption: image.caption,
+            }))}
+            slug={article.slug}
+          />
         </div>
 
         {article.galleryImages.length > 0 && (

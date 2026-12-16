@@ -1,0 +1,823 @@
+.editor {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  color: var(--zas-ink);
+}
+
+.editor :global(.zas-media-editor-toolbar),
+.editor :global(.zas-media-editor-table-controls),
+.editor :global(.zas-media-editor-find),
+.editor :global(.zas-media-editor-video-form) {
+  border: 1px solid var(--zas-line);
+  border-radius: 9px;
+  background: var(--zas-surface);
+  color: var(--zas-ink);
+  box-shadow: 0 4px 14px rgb(16 32 48 / 18%);
+}
+
+.editor :global(.zas-media-editor-toolbar) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding: 10px;
+  background: var(--zas-night);
+  overflow: visible;
+}
+
+.editor :global(.zas-media-editor-toolbar button) {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 38px;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--zas-line);
+  border-radius: 7px;
+  background: var(--zas-night-deep);
+  color: var(--zas-ink);
+  cursor: pointer;
+  font: inherit;
+}
+
+.editor :global(.zas-media-editor-toolbar button:hover:not(:disabled)) {
+  border-color: var(--zas-accent);
+  background: var(--zas-surface);
+  color: var(--zas-ink);
+}
+
+.editor :global(.zas-media-editor-toolbar button[aria-pressed="true"]) {
+  border-color: var(--zas-accent);
+  background: var(--zas-accent);
+  color: var(--zas-night-deep);
+}
+
+.editor :global(.zas-media-editor-toolbar button:disabled) {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.editor :global(.zas-media-editor-toolbar button:focus-visible),
+.editor :global(.zas-media-editor-toolbar select:focus-visible),
+.editor :global(.zas-media-editor-insert-row input:focus-visible),
+.editor :global(.zas-media-editor-insert-row select:focus-visible),
+.editor :global(.zas-media-editor-find input:focus-visible),
+.editor :global(.zas-media-editor-video-form input:focus-visible) {
+  border-color: var(--zas-accent);
+  outline: 2px solid var(--zas-accent);
+  outline-offset: 2px;
+}
+
+.headingControl {
+  position: relative;
+  display: inline-flex;
+  width: 148px;
+  min-width: 0;
+  margin: 0;
+}
+
+.editor .headingControl select,
+.editor :global(.zas-media-editor-insert-row select),
+.editor :global(.zas-media-editor-find input),
+.editor :global(.zas-media-editor-video-form input) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #c6d0dc;
+  border-radius: 7px;
+  background: #fff;
+  color: #1b263b;
+  color-scheme: light;
+  font: inherit;
+  font-size: 12px;
+}
+
+.toolbarSeparator {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 26px;
+  margin: 0 2px;
+  background: var(--zas-line);
+}
+
+.editor :global([data-tooltip]) {
+  position: relative;
+}
+
+.editor :global([data-tooltip]::after) {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  left: 50%;
+  width: max-content;
+  max-width: min(220px, calc(100vw - 32px));
+  padding: 6px 9px;
+  transform: translate(-50%, -3px);
+  border: 1px solid var(--zas-line);
+  border-radius: 6px;
+  background: var(--zas-night-deep);
+  color: var(--zas-ink);
+  content: attr(data-tooltip);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: normal;
+  box-shadow: 0 5px 14px rgb(16 32 48 / 22%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease,
+    visibility 120ms ease;
+}
+
+.editor :global([data-tooltip]:hover)::after,
+.editor :global([data-tooltip]:focus-within)::after,
+.editor :global([data-tooltip]:focus-visible)::after {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  visibility: visible;
+}
+
+.editor :global(.zas-media-editor-color) {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: 1px solid var(--zas-line);
+  border-radius: 7px;
+  background: var(--zas-night-deep);
+  color: var(--zas-ink);
+}
+
+.editor :global(.zas-media-editor-color input[type="color"]) {
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  padding: 2px;
+  border: 1px solid var(--zas-line);
+  border-radius: 5px;
+  background: var(--zas-night-deep);
+  color-scheme: light;
+  cursor: pointer;
+}
+
+.editor :global(.zas-media-editor-color input[type="color"]:focus-visible) {
+  outline: 2px solid var(--zas-accent);
+  outline-offset: 2px;
+}
+
+.editor :global(.zas-media-editor-color:hover) {
+  border-color: var(--zas-accent);
+}
+
+.editor :global(.zas-media-editor-insert-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+}
+
+.editor :global(.zas-media-editor-insert-row label) {
+  display: block;
+  flex: 0 1 220px;
+  min-width: 0;
+  margin: 0;
+}
+
+.editor :global(.zas-media-editor-insert-row select) {
+  box-sizing: border-box;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid #c6d0dc;
+  border-radius: 7px;
+  background: #fff;
+  color: #1b263b;
+  color-scheme: light;
+  font: inherit;
+  font-size: 12px;
+}
+
+.editor :global(.zas-media-editor-insert-row input) {
+  box-sizing: border-box;
+  flex: 1 1 190px;
+  width: auto !important;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid #c6d0dc;
+  border-radius: 7px;
+  background: #fff;
+  color: #1b263b;
+  color-scheme: light;
+  font: inherit;
+  font-size: 12px;
+}
+
+.editor :global(.zas-media-editor-insert-row input::placeholder),
+.editor :global(.zas-media-editor-find input::placeholder),
+.editor :global(.zas-media-editor-video-form input::placeholder) {
+  color: #65748a;
+  opacity: 1;
+}
+
+.editor :global(.zas-media-editor-insert-row .zas-admin-secondary-button) {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--zas-line);
+  border-radius: 7px;
+  background: var(--zas-night-deep);
+  color: var(--zas-ink);
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: none;
+}
+
+.editor :global(.zas-media-editor-insert-row .zas-admin-secondary-button:hover:not(:disabled)) {
+  border-color: var(--zas-accent);
+  background: var(--zas-surface);
+}
+
+.editor :global(.zas-media-editor-insert-row .zas-admin-secondary-button:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.editor :global(.zas-media-editor-table-controls),
+.editor :global(.zas-media-editor-find),
+.editor :global(.zas-media-editor-video-form) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+}
+
+.editor :global(.zas-media-editor-table-controls button),
+.editor :global(.zas-media-editor-find button),
+.editor :global(.zas-media-editor-video-form button) {
+  display: inline-flex;
+  min-width: 36px;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--zas-line);
+  border-radius: 7px;
+  background: var(--zas-night-deep);
+  color: var(--zas-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.editor :global(.zas-media-editor-table-controls button:hover),
+.editor :global(.zas-media-editor-find button:hover),
+.editor :global(.zas-media-editor-video-form button:hover) {
+  border-color: var(--zas-accent);
+  background: var(--zas-surface);
+}
+
+.editor :global(.zas-media-editor-table-controls button:focus-visible),
+.editor :global(.zas-media-editor-find button:focus-visible),
+.editor :global(.zas-media-editor-video-form button:focus-visible) {
+  outline: 2px solid var(--zas-accent);
+  outline-offset: 2px;
+}
+
+.editor :global(.zas-media-editor-table-controls button:disabled),
+.editor :global(.zas-media-editor-video-form button:disabled) {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.editor :global(.zas-media-editor-find input) {
+  flex: 1 1 150px;
+  min-height: 38px;
+}
+
+.editor :global(.zas-media-form-field .zas-media-editor-find input),
+.editor :global(.zas-media-form-field .zas-media-editor-video-form input),
+.editor :global(.zas-media-form-field .zas-media-editor-insert-row input) {
+  width: auto;
+  color-scheme: light;
+}
+
+.editor :global(.zas-media-editor-find button[aria-label="Close find and replace"]) {
+  min-width: 36px;
+  padding: 0;
+  font-size: 18px;
+}
+
+.editor :global(.zas-media-editor-video-form label) {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--zas-ink);
+  font-size: 12px;
+}
+
+.editor :global(.zas-media-editor-video-form input) {
+  flex: 1 1 180px;
+  min-height: 38px;
+}
+
+.editor :global(.zas-media-editor-video-form p) {
+  flex-basis: 100%;
+  margin: 0;
+  color: #ffb4a9;
+  font-size: 12px;
+}
+
+.editor :global(.zas-media-editor-warning) {
+  padding: 12px;
+  border: 1px solid var(--zas-accent);
+  border-radius: 8px;
+  background: var(--zas-surface);
+  color: var(--zas-ink);
+}
+
+.editor :global(.zas-media-editor-warning p) {
+  margin: 0 0 10px;
+}
+
+.editor :global(.zas-media-editor-warning .zas-admin-secondary-button) {
+  margin: 0;
+  border-radius: 7px;
+  border: 1px solid var(--zas-line);
+  background: var(--zas-night-deep);
+  color: var(--zas-ink);
+}
+
+.editor :global(.zas-media-editor-warning .zas-admin-secondary-button:hover:not(:disabled)) {
+  border-color: var(--zas-accent);
+  background: var(--zas-surface);
+}
+
+.editor :global(.zas-media-editor-canvas) {
+  min-width: 0;
+  min-height: 420px;
+  padding: clamp(18px, 3vw, 32px);
+  overflow-x: hidden;
+  border: 1px solid #c6d0dc;
+  border-radius: 9px;
+  background: #fff;
+  color: #1b263b;
+}
+
+.editor :global(.zas-media-editor-content) {
+  min-width: 0;
+  min-height: 360px;
+  outline: none;
+  color: #1b263b;
+  font-size: 16px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.editor :global(.zas-media-editor-content > * + *) {
+  margin-top: 1em;
+}
+
+.editor :global(.zas-media-editor-content p.is-editor-empty:first-child::before),
+.editor :global(.zas-media-editor-content h1.is-empty:first-child::before),
+.editor :global(.zas-media-editor-content h2.is-empty:first-child::before),
+.editor :global(.zas-media-editor-content h3.is-empty:first-child::before) {
+  float: left;
+  height: 0;
+  color: #65748a;
+  content: attr(data-placeholder);
+  pointer-events: none;
+}
+
+.editor :global(.zas-media-editor-content h1),
+.editor :global(.zas-media-editor-content h2),
+.editor :global(.zas-media-editor-content h3) {
+  color: #1b263b;
+  line-height: 1.25;
+}
+
+.editor :global(.zas-media-editor-content ul),
+.editor :global(.zas-media-editor-content ol) {
+  padding-left: 1.5em;
+  list-style-position: outside;
+}
+
+.editor :global(.zas-media-editor-content ul) {
+  list-style-type: disc;
+}
+
+.editor :global(.zas-media-editor-content ol) {
+  list-style-type: decimal;
+}
+
+.editor :global(.zas-media-editor-content li) {
+  display: list-item;
+}
+
+.editor :global(.zas-media-editor-content li::marker) {
+  color: currentColor;
+}
+
+.editor :global(.zas-media-editor-content li + li) {
+  margin-top: 0.35em;
+}
+
+.editor :global(.zas-media-editor-content li > ul),
+.editor :global(.zas-media-editor-content li > ol) {
+  margin: 0.35em 0 0;
+}
+
+.editor :global(.zas-media-editor-content blockquote) {
+  margin-inline: 0;
+  padding: 4px 0 4px 18px;
+  border-left: 3px solid var(--zas-accent);
+  color: #53647b;
+}
+
+.editor :global(.zas-media-editor-content pre) {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 14px;
+  border-radius: 7px;
+  background: var(--zas-night-deep);
+  color: var(--zas-ink);
+  font-size: 13px;
+}
+
+.editor :global(.zas-media-editor-content .tableWrapper) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.editor :global(.zas-media-editor-content table) {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.editor :global(.zas-media-editor-content th),
+.editor :global(.zas-media-editor-content td) {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #c6d0dc;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.editor :global(.zas-media-editor-content th) {
+  background: #edf1f5;
+}
+
+.editor :global(.zas-media-editor-content img) {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 7px;
+}
+
+.editor .imageNode {
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  margin: 1em 0;
+  outline: 0 solid transparent;
+}
+
+.editor .imageNode:global(.ProseMirror-selectednode) {
+  outline: 2px solid var(--zas-accent);
+  outline-offset: 4px;
+}
+
+.editor .imageGroup {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.editor .imageFrame {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.editor .image {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto !important;
+  border-radius: 7px;
+}
+
+.editor .imageCaption {
+  margin-top: 6px;
+  color: #53647b;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.editor .imageCaption[hidden] {
+  display: none;
+}
+
+.editor .imageResizeHandle {
+  position: absolute;
+  z-index: 3;
+  display: none;
+  width: 15px;
+  min-width: 15px;
+  height: 15px;
+  min-height: 15px;
+  padding: 0;
+  border: 2px solid var(--zas-night-deep);
+  border-radius: 50%;
+  background: var(--zas-accent);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.editor .imageResizeHandle[data-image-resize-handle="top-right"],
+.editor .imageResizeHandle[data-image-resize-handle="bottom-left"] {
+  cursor: nesw-resize;
+}
+
+.editor .imageNode:global(.ProseMirror-selectednode) .imageResizeHandle,
+.editor .imageNode[data-resizing="true"] .imageResizeHandle {
+  display: block;
+}
+
+.editor .imageResizeHandle[data-image-resize-handle="top-left"] {
+  transform: translate(-50%, -50%);
+}
+
+.editor .imageResizeHandle[data-image-resize-handle="top-right"] {
+  transform: translate(50%, -50%);
+}
+
+.editor .imageResizeHandle[data-image-resize-handle="bottom-left"] {
+  transform: translate(-50%, 50%);
+}
+
+.editor .imageResizeHandle[data-image-resize-handle="bottom-right"] {
+  transform: translate(50%, 50%);
+}
+
+.editor .imageResizeHandle:focus-visible {
+  outline: 2px solid var(--zas-accent);
+  outline-offset: 3px;
+}
+
+.editor .imageFrame[data-size-label]::after {
+  position: absolute;
+  z-index: 2;
+  bottom: 10px;
+  left: 50%;
+  padding: 4px 8px;
+  transform: translateX(-50%);
+  border: 1px solid var(--zas-accent);
+  border-radius: 5px;
+  background: var(--zas-night-deep);
+  color: var(--zas-ink);
+  content: attr(data-size-label);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.imageContextToolbar {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  width: min(760px, calc(100% - 12px));
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--zas-accent);
+  border-radius: 9px;
+  background: var(--zas-night);
+  color: var(--zas-ink);
+  box-shadow: 0 8px 24px rgb(5 12 20 / 30%);
+}
+
+.imageToolbarGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-right: 7px;
+  border-right: 1px solid var(--zas-line);
+}
+
+.imageContextToolbar button {
+  display: inline-flex;
+  min-width: 32px;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 1px solid var(--zas-line);
+  border-radius: 6px;
+  background: var(--zas-night-deep);
+  color: var(--zas-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.imageContextToolbar button:hover:not(:disabled),
+.imageContextToolbar button:focus-visible {
+  border-color: var(--zas-accent);
+  background: var(--zas-surface);
+  outline: none;
+}
+
+.imageContextToolbar button[aria-pressed="true"] {
+  border-color: var(--zas-accent);
+  background: var(--zas-accent);
+  color: var(--zas-night-deep);
+}
+
+.imageContextToolbar button:focus-visible,
+.imageContextToolbar input:focus-visible,
+.imageContextToolbar select:focus-visible {
+  outline: 2px solid var(--zas-accent);
+  outline-offset: 2px;
+}
+
+.imageCustomWidth {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 5px;
+}
+
+.imageCustomWidth label {
+  display: grid;
+  gap: 3px;
+  color: var(--zas-ink);
+  font-size: 10px;
+}
+
+.imageCustomWidth input,
+.imageCustomWidth select {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 4px 7px;
+  border: 1px solid #c6d0dc;
+  border-radius: 6px;
+  background: #fff;
+  color: #1b263b;
+  color-scheme: light;
+  font: inherit;
+  font-size: 12px;
+}
+
+.imageCustomWidth input {
+  width: 84px;
+}
+
+.imageSizeReadout {
+  color: var(--zas-ink);
+  font-size: 10px;
+}
+
+.imageWidthError {
+  flex-basis: 100%;
+  color: #ffb4a9;
+  font-size: 11px;
+}
+
+.editor :global(.zas-media-editor-content iframe),
+.editor :global(.zas-media-editor-video-preview iframe) {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+}
+
+.editor :global(.zas-media-editor-content .zas-media-editor-video-preview) {
+  max-width: 720px;
+}
+
+.editor :global(.zas-media-block-handle) {
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 1px solid var(--zas-line);
+  border-radius: 5px;
+  background: var(--zas-surface);
+  color: var(--zas-ink);
+  cursor: grab;
+  font-size: 10px;
+}
+
+.editor :global(.zas-media-block-handle:hover) {
+  border-color: var(--zas-accent);
+  background: var(--zas-night);
+}
+
+.editor :global(.zas-media-editor-status) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 16px;
+  color: var(--zas-muted);
+  font-size: 12px;
+}
+
+.editor :global(.zas-media-editor-status [role="alert"]) {
+  color: #ffb4a9;
+}
+
+.editor :global(.zas-media-editor-sr-only) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.editor:global(.is-fullscreen) {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: auto;
+  padding: 20px;
+  background: var(--zas-night) !important;
+  color: var(--zas-ink);
+}
+
+.editor:global(.is-fullscreen) :global(.zas-media-editor-canvas) {
+  min-height: calc(100vh - 260px);
+}
+
+@media (max-width: 640px) {
+  .editor:global(.is-fullscreen) {
+    padding: 10px;
+  }
+
+  .editor :global(.zas-media-editor-toolbar) {
+    position: static;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .toolbarSeparator {
+    display: none;
+  }
+
+  .headingControl {
+    width: 132px;
+  }
+
+  .editor :global(.zas-media-editor-canvas) {
+    min-height: 340px;
+    padding: 16px;
+  }
+
+  .imageContextToolbar {
+    width: calc(100% - 8px);
+    gap: 5px;
+    padding: 7px;
+  }
+
+  .imageToolbarGroup {
+    padding-right: 4px;
+  }
+
+  .imageContextToolbar button {
+    min-height: 36px;
+    padding-inline: 6px;
+  }
+}

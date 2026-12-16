@@ -23,12 +23,15 @@ import {
   MEDIA_PERMISSIONS,
   selectExistingGalleryImagesToRemove,
   validateGalleryImageEntries,
+  validateSubmittedGalleryImageIds,
+  mediaContentReferencesAllowed,
   validateMediaUploadSize,
   validateMediaPostFormData,
   validateSingleMediaImageEntry,
   formatMediaPublishDateTimeInput,
   type ValidatedMediaImage,
 } from "@/lib/media/validation";
+import { normalizeSubmittedMediaContent } from "@/lib/media/rich-content";
 
 export type MediaFormActionState = {
   error?: string;
@@ -176,6 +179,29 @@ export async function createMediaPost(
       fieldErrors: { galleryImages: galleryResult.error },
     };
   }
+  const galleryImageIdsResult = validateSubmittedGalleryImageIds(
+    formData.getAll("galleryImageIds"),
+    galleryResult.files.length,
+  );
+  if ("error" in galleryImageIdsResult) {
+    return {
+      error: galleryImageIdsResult.error,
+      fieldErrors: { galleryImages: galleryImageIdsResult.error },
+    };
+  }
+  const normalizedContent = normalizeSubmittedMediaContent(validation.data.content);
+  if (
+    !normalizedContent.success ||
+    !mediaContentReferencesAllowed(
+      normalizedContent.document,
+      new Set(galleryImageIdsResult.ids),
+    )
+  ) {
+    return {
+      error: "Artikel merujuk gambar galeri yang tidak tersedia.",
+      fieldErrors: { content: "Pilih kembali gambar galeri yang digunakan di artikel." },
+    };
+  }
   const uploadSizeError = validateMediaUploadSize(
     coverResult.file,
     galleryResult.files,
@@ -221,6 +247,7 @@ export async function createMediaPost(
       if (galleryResult.files.length > 0) {
         await transaction.mediaGalleryImage.createMany({
           data: galleryResult.files.map((file, index) => ({
+              id: galleryImageIdsResult.ids[index],
             mediaPostId: mediaId,
             objectKey: uploadOutcome.galleryKeys[index],
             originalFilename: file.originalFilename,
@@ -379,6 +406,17 @@ export async function updateMediaPost(
       fieldErrors: { galleryImages: galleryResult.error },
     };
   }
+  const galleryImageIdsResult = validateSubmittedGalleryImageIds(
+    updateFormData.getAll("galleryImageIds"),
+    galleryResult.files.length,
+    existingPost.galleryImages.map((image) => image.id),
+  );
+  if ("error" in galleryImageIdsResult) {
+    return {
+      error: galleryImageIdsResult.error,
+      fieldErrors: { galleryImages: galleryImageIdsResult.error },
+    };
+  }
   const uploadSizeError = validateMediaUploadSize(
     coverResult.file,
     galleryResult.files,
@@ -392,6 +430,22 @@ export async function updateMediaPost(
     existingPost.galleryImages,
     updateFormData.getAll("removeGalleryIds"),
   );
+  const allowedGalleryIds = new Set([
+    ...existingPost.galleryImages
+      .filter((image) => !removedGalleryRows.some((removed) => removed.id === image.id))
+      .map((image) => image.id),
+    ...galleryImageIdsResult.ids,
+  ]);
+  const normalizedContent = normalizeSubmittedMediaContent(validation.data.content);
+  if (
+    !normalizedContent.success ||
+    !mediaContentReferencesAllowed(normalizedContent.document, allowedGalleryIds)
+  ) {
+    return {
+      error: "Artikel merujuk gambar galeri yang tidak tersedia.",
+      fieldErrors: { content: "Pilih kembali gambar galeri yang digunakan di artikel." },
+    };
+  }
 
   const uploadOutcome = await uploadMediaAssets(
     mediaId,
@@ -464,6 +518,7 @@ export async function updateMediaPost(
       if (galleryResult.files.length > 0) {
         await transaction.mediaGalleryImage.createMany({
           data: galleryResult.files.map((file, index) => ({
+              id: galleryImageIdsResult.ids[index],
             mediaPostId: mediaId,
             objectKey: uploadOutcome.galleryKeys[index],
             originalFilename: file.originalFilename,

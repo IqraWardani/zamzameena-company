@@ -60,6 +60,13 @@ The contact form writes to `contact_submissions` only; it does not create partic
 - Before applying production migrations, take and verify a database backup. Apply pending SQL migrations with `npm run prisma:migrate:deploy`; this command uses `.env.local` and does not reset or seed data. The sales module is introduced by `prisma/migrations/20261120_0004_sales_management_referrals_commissions/migration.sql`. Generate the Prisma client with `npm run prisma:generate` after the migration.
 - `npm run test:contact` covers contact validation and separation, notification payload minimization, contacts permission checks, and private payment-proof access rules.
 
+### Media articles
+
+- Media articles are created and edited at `/admin/media`. The block editor supports formatted text, headings, lists, links, tables, inline gallery images, and YouTube/Vimeo embeds. Gallery photos must be uploaded through the existing private media-storage flow before insertion.
+- New editor content uses a versioned JSON document stored in the existing `media_posts.content` text column; legacy plain-text articles remain readable and are converted when saved in the editor. No schema migration is required.
+- Article content is rendered from validated document nodes rather than raw HTML. Video embeds accept recognized HTTPS YouTube/Vimeo URLs only; video uploads and background autosave are not enabled.
+- Draft/publish permissions and explicit save actions continue to use the existing media workflow. Run `npm run test:media` for validation, gallery, and rich-content coverage.
+
 ## Mengubah informasi
 
 - Nomor dan pesan awal WhatsApp ada pada konstanta `WHATSAPP_NUMBER` dan `DEFAULT_WHATSAPP_MESSAGE` di awal `public/js/main.js` (format internasional tanpa tanda `+` atau spasi).

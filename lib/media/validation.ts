@@ -9,6 +9,12 @@ import {
   validateKeyVisual,
   type KeyVisualContentType,
 } from "@/lib/key-visual/validation";
+import {
+  getMediaDocumentImageIds,
+  mediaDocumentHasContent,
+  normalizeSubmittedMediaContent,
+  type MediaContentDocument,
+} from "@/lib/media/rich-content";
 
 export const MEDIA_PERMISSIONS = {
   read: "media.read",
@@ -79,6 +85,34 @@ export function slugifyMediaTitle(title: string): string {
 
 export function isMediaUuid(value: string): boolean {
   return MEDIA_UUID_PATTERN.test(value);
+}
+
+export function validateSubmittedGalleryImageIds(
+  entries: readonly FormDataEntryValue[],
+  expectedCount: number,
+  existingIds: readonly string[] = [],
+): { ids: string[] } | { error: string } {
+  if (entries.length !== expectedCount) {
+    return { error: "Daftar file galeri tidak sesuai dengan file yang dikirim." };
+  }
+  const ids = entries.filter(
+    (entry): entry is string => typeof entry === "string" && isMediaUuid(entry),
+  );
+  if (ids.length !== entries.length || new Set(ids).size !== ids.length) {
+    return { error: "ID gambar galeri tidak valid." };
+  }
+  const existing = new Set(existingIds);
+  if (ids.some((id) => existing.has(id))) {
+    return { error: "ID gambar galeri baru bertabrakan dengan gambar yang sudah ada." };
+  }
+  return { ids };
+}
+
+export function mediaContentReferencesAllowed(
+  document: MediaContentDocument,
+  allowedGalleryIds: ReadonlySet<string>,
+): boolean {
+  return getMediaDocumentImageIds(document).every((id) => allowedGalleryIds.has(id));
 }
 
 export function isMediaStatusFilter(
@@ -156,9 +190,11 @@ export function validateMediaPostFormData(
   const excerpt = excerptRaw || null;
 
   const contentRaw = formData.get("content");
-  const content = typeof contentRaw === "string" ? contentRaw.trim() : "";
-  if (content.length > 100_000) {
-    fieldErrors.content = "Konten artikel terlalu panjang (maksimal 100.000 karakter).";
+  const rawContent = typeof contentRaw === "string" ? contentRaw : "";
+  const normalizedContent = normalizeSubmittedMediaContent(rawContent);
+  const content = normalizedContent.success ? normalizedContent.content : "";
+  if (!normalizedContent.success) {
+    fieldErrors.content = normalizedContent.error;
   }
 
   const statusRaw = readStringField(formData, "status");
@@ -168,7 +204,12 @@ export function validateMediaPostFormData(
   const status: MediaFormStatusValue =
     statusRaw === "published" ? "published" : "draft";
 
-  if (status === "published" && content.length === 0 && !fieldErrors.content) {
+  if (
+    status === "published" &&
+    normalizedContent.success &&
+    !mediaDocumentHasContent(normalizedContent.document) &&
+    !fieldErrors.content
+  ) {
     fieldErrors.content = "Konten artikel wajib diisi sebelum dipublikasikan.";
   }
 

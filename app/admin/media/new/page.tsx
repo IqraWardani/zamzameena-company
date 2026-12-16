@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createMediaPost } from "@/app/admin/media/actions";
 import { MediaDashboardShell } from "@/components/admin/media/media-dashboard-shell";
 import { MediaPostForm } from "@/components/admin/media/media-post-form";
+import styles from "@/components/admin/media/media-post-form.module.css";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { listActiveMediaCategories } from "@/lib/media/queries";
 import { MEDIA_PERMISSIONS } from "@/lib/media/validation";
@@ -27,7 +28,7 @@ export default async function NewAdminMediaPage() {
         title="Buat Media Baru"
       />
 
-      <section className="zas-admin-card zas-admin-wide-card">
+      <section className={`zas-admin-card zas-admin-wide-card ${styles.mediaCard}`}>
         <MediaPostForm
           action={createMediaPost}
           categories={categories}
