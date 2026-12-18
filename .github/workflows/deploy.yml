@@ -45,7 +45,7 @@ jobs:
             --exclude='./.env.*' \
             --exclude='./.DS_Store' \
             -czf - . |
-          ssh -i ~/.ssh/id_ed25519 \
+          ssh -4 -i ~/.ssh/id_ed25519 \
             "$VPS_USER@$VPS_HOST" \
             "tar -xzf - -C /opt/zas/app"
 
@@ -54,7 +54,7 @@ jobs:
           VPS_HOST: ${{ vars.VPS_HOST }}
           VPS_USER: ${{ vars.VPS_USER }}
         run: |
-          ssh -i ~/.ssh/id_ed25519 "$VPS_USER@$VPS_HOST" '
+          ssh -4 -i ~/.ssh/id_ed25519 "$VPS_USER@$VPS_HOST" '
             set -e
             test -f /opt/zas/.env || {
               echo "Deployment stopped: /opt/zas/.env is missing."
