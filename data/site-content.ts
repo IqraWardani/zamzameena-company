@@ -35,7 +35,6 @@ export const siteNavigation: SiteNavigationItem[] = [
       { label: "Social Media", href: "/media/social-media" },
     ],
   },
-  { label: "Marketing", href: "/marketing" },
   { label: "Career", href: "/career" },
   {
     label: "Event",
@@ -129,7 +128,6 @@ export const footerContent = {
     { label: "Company Profile", href: "/about/company-profile" },
     { label: "Business", href: "/about/business" },
     { label: "Technology", href: "/about/technology" },
-    { label: "Marketing", href: "/marketing" },
     { label: "Career", href: "/career" },
     { label: "Contact", href: "/contact" },
   ],
