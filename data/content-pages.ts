@@ -21,7 +21,7 @@ export const certificationsPage: StandardPageContent = {
   placeholder: "Official certification information has not yet been provided. Add verified details and supporting documents here.",
   breadcrumbs: [
     homeBreadcrumb,
-    { label: "About", href: "/about/company-profile" },
+    { label: "About ZAS", href: "/about-zas" },
     { label: "Certifications" },
   ],
 };

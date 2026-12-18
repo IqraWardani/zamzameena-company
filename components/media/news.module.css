@@ -104,8 +104,8 @@
 
 .homeNewsMasthead.newsMasthead h1 {
   max-width: 1200px;
-  font-size: clamp(38px, 3.8vw, 52px);
-  line-height: 1.06;
+  font-size: clamp(32px, 3.2vw, 44px);
+  line-height: 1.02;
 }
 
 .homeNewsMasthead.newsMasthead .newsIntro {
@@ -134,6 +134,10 @@
   font-weight: 800;
   letter-spacing: -0.035em;
   line-height: 1.04;
+}
+
+.newsPage .newsMasthead h1 {
+  font-size: clamp(35px, 5.2vw, 62px);
 }
 
 .newsIntro {
@@ -295,6 +299,15 @@
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.newsMastheadControls.newsMastheadControlsDotsOnly {
+  position: absolute;
+  right: 0;
+  bottom: 24px;
+  left: 0;
+  justify-content: center;
+  margin: 0;
 }
 
 .homeSlideshowControls {
@@ -1004,7 +1017,8 @@
   }
 
   .homeNewsMasthead.newsMasthead h1 {
-    font-size: clamp(30px, 6.6vw, 42px);
+    font-size: clamp(25px, 5.3vw, 35.5px);
+    line-height: 1.02;
   }
 
   .homeNewsMasthead.newsMasthead .newsIntro {
@@ -1014,6 +1028,10 @@
 
   .newsMasthead h1 {
     font-size: clamp(40px, 7vw, 48px);
+  }
+
+  .newsPage .newsMasthead h1 {
+    font-size: clamp(35px, 6vw, 42px);
   }
 
   .newsIntro {

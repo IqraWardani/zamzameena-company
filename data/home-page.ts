@@ -70,7 +70,7 @@ export const homePageContent = {
     title: "Founders",
     subtitle: "The Vision Behind Zamzameena",
     buttonLabel: "The Founders' Vision",
-    href: "/about/company-profile#founders",
+    href: "/about-zas",
     people: [
       {
         name: "Founder 1",
@@ -96,7 +96,7 @@ export const homePageContent = {
     email: "zamzameenaainsa@gmail.com",
     quickLinks: [
       { label: "Home", href: "/" },
-      { label: "Company Profile", href: "/about/company-profile" },
+      { label: "About ZAS", href: "/about-zas" },
       { label: "Business", href: "/about/business" },
       { label: "Technology", href: "/about/technology" },
       { label: "Contact", href: "/contact" },

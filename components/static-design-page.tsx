@@ -8,7 +8,7 @@ type StaticDesignPageProps = {
 
 const routeRewrites = [
   [/href="index\.html(?=[#"])/g, 'href="/'],
-  [/href="tentang\.html(?=[#"])/g, 'href="/about/company-profile'],
+  [/href="tentang\.html(?=[#"])/g, 'href="/about-zas'],
   [/href="struktur\.html(?=[#"])/g, 'href="/management/struktur'],
   [/href="hubungi\.html(?=[#"])/g, 'href="/contact'],
   [/(src|href)="assets\//g, '$1="/assets/'],

@@ -9,7 +9,7 @@ export const siteNavigation: SiteNavigationItem[] = [
   {
     label: "About",
     children: [
-      { label: "Company Profile", href: "/about/company-profile" },
+      { label: "About ZAS", href: "/about-zas" },
       { label: "Vision & Mission", href: "/about/vision-mission" },
       { label: "Corporate Goals", href: "/about/corporate-goals" },
       { label: "Certifications", href: "/about/certifications" },
@@ -125,7 +125,7 @@ export const callToAction = {
 export const footerContent = {
   quickLinks: [
     { label: "Home", href: "/" },
-    { label: "Company Profile", href: "/about/company-profile" },
+    { label: "About ZAS", href: "/about-zas" },
     { label: "Business", href: "/about/business" },
     { label: "Technology", href: "/about/technology" },
     { label: "Career", href: "/career" },

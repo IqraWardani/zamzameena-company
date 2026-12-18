@@ -80,7 +80,12 @@ export default async function ZamzameenaNewsPage({ searchParams }: NewsPageProps
   return (
     <main className={styles.newsPage} id="main-content">
       <header className={styles.newsMasthead}>
-        <LatestNewsHeroSlideshow articles={heroArticles} />
+        <LatestNewsHeroSlideshow
+          articles={heroArticles}
+          autoplayIntervalMs={3_000}
+          pauseOnInteraction={false}
+          showArrowNavigation={false}
+        />
       </header>
 
       <div className={styles.newsContent}>

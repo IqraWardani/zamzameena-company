@@ -12,7 +12,7 @@ export function TechnologyPageContent() {
             <Breadcrumbs
               items={[
                 { label: "Home", href: "/" },
-                { label: "About", href: "/about/company-profile" },
+                { label: "About ZAS", href: "/about-zas" },
                 { label: "Technology" },
               ]}
             />

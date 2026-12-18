@@ -7,7 +7,7 @@ const vision =
 export const aboutPageContent = {
   hero: {
     eyebrow: "ABOUT ZAMZAMEENA",
-    title: "COMPANY PROFILE",
+    title: "About ZAS",
     description:
       "Zamzameena Ainsa Synergy dibangun dengan keyakinan bahwa pertumbuhan bisnis tidak hanya bergantung pada produk, tetapi juga pada kemampuan menghubungkan pasar, membangun kemitraan, dan memanfaatkan informasi untuk menciptakan peluang yang lebih besar.",
     image: "/images/figma/about-hero.webp",

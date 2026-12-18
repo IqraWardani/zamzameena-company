@@ -20,7 +20,9 @@ type LatestNewsHeroSlideshowProps = {
   articles: NewsHeroArticle[];
   autoplayIntervalMs?: number;
   crossfade?: boolean;
+  pauseOnInteraction?: boolean;
   pauseWhenHidden?: boolean;
+  showArrowNavigation?: boolean;
   introSlide?: ReactNode;
   introLabel?: string;
   showAllArticles?: boolean;
@@ -42,7 +44,9 @@ export function LatestNewsHeroSlideshow({
   articles,
   autoplayIntervalMs = 6_000,
   crossfade = false,
+  pauseOnInteraction = true,
   pauseWhenHidden = false,
+  showArrowNavigation = true,
   introSlide,
   introLabel = "Home",
   showAllArticles = false,
@@ -83,7 +87,7 @@ export function LatestNewsHeroSlideshow({
     : articleSlides[currentIndex];
   const interactionTargetIndex = hasIntroSlide ? currentIndex : 0;
   const shouldPauseForInteraction =
-    !hasIntroSlide && (isHovered || hasFocus);
+    !hasIntroSlide && pauseOnInteraction && (isHovered || hasFocus);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -224,10 +228,20 @@ export function LatestNewsHeroSlideshow({
   function renderControls() {
     if (slideCount < 2) return null;
 
+    const controlsClassName = [
+      styles.newsMastheadControls,
+      hasIntroSlide ? styles.homeSlideshowControls : "",
+      !hasIntroSlide && !showArrowNavigation
+        ? styles.newsMastheadControlsDotsOnly
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
     return (
       <div
         aria-label="Slideshow controls"
-        className={`${styles.newsMastheadControls} ${hasIntroSlide ? styles.homeSlideshowControls : ""}`}
+        className={controlsClassName}
         onKeyDown={hasIntroSlide ? handleKeyDown : undefined}
         role="group"
       >
@@ -252,7 +266,7 @@ export function LatestNewsHeroSlideshow({
             );
           })}
         </div>
-        {!hasIntroSlide && (
+        {!hasIntroSlide && showArrowNavigation && (
           <div className={styles.heroNavigation}>
             <button
               aria-label="Previous news article"
@@ -333,8 +347,9 @@ export function LatestNewsHeroSlideshow({
               <span aria-hidden="true">→</span>
             </Link>
           </div>
-          {!homeSlide && renderControls()}
+          {!homeSlide && showArrowNavigation && renderControls()}
         </div>
+        {!homeSlide && !showArrowNavigation && renderControls()}
       </>
     );
   }

@@ -20,7 +20,7 @@ export const companyProfile = {
 
 export const navItems = [
   { label: "Home", href: "/" },
-  { label: "About", href: "/about" },
+  { label: "About ZAS", href: "/about-zas" },
   { label: "Product Knowledge", href: "/product-knowledge" },
   { label: "Our Strength", href: "/our-strength" },
   { label: "Contact", href: "/contact" },
