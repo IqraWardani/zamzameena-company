@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { NewsArticleCard } from "@/components/media/news-article-card";
 import styles from "@/components/media/news.module.css";
 import { listPublishedMedia } from "@/lib/media/queries";
@@ -6,6 +7,7 @@ import { listPublishedMedia } from "@/lib/media/queries";
 const NEWS_HREF = "/media/zamzameena-news";
 
 export async function ZamzameenaNewsSection() {
+  await connection();
   const articles = await listPublishedMedia({ page: 1, limit: 3 });
 
   return (
