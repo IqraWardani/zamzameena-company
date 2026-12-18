@@ -708,6 +708,29 @@ export function getMediaDocumentImageIds(
   return [...ids];
 }
 
+export function selectPublicMediaGalleryImages<
+  T extends { id: string; showInPublicGallery: boolean },
+>(content: string, galleryImages: readonly T[]): T[] {
+  const normalized = normalizeSubmittedMediaContent(content);
+  if (!normalized.success) return [];
+
+  const inlineImageIds = new Set(
+    getMediaDocumentImageIds(normalized.document),
+  );
+  const includedIds = new Set<string>();
+  return galleryImages.filter((image) => {
+    if (
+      !image.showInPublicGallery ||
+      inlineImageIds.has(image.id) ||
+      includedIds.has(image.id)
+    ) {
+      return false;
+    }
+    includedIds.add(image.id);
+    return true;
+  });
+}
+
 export function mediaDocumentHasContent(document: MediaContentDocument): boolean {
   const hasContent = (node: MediaContentNode): boolean => {
     if (node.type === "galleryImage" || node.type === "videoEmbed") return true;

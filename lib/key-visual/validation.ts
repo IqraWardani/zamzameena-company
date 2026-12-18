@@ -33,13 +33,15 @@ export function sanitizeKeyVisualFilename(filename: string): string {
   return safe || "key-visual";
 }
 
-type ImageMetadata = {
+export type KeyVisualImageMetadata = {
   contentType: KeyVisualContentType;
   width: number;
   height: number;
 };
 
-function detectedImageMetadata(bytes: Uint8Array): ImageMetadata | null {
+export function getKeyVisualImageMetadata(
+  bytes: Uint8Array,
+): KeyVisualImageMetadata | null {
   const isPng =
     bytes.length >= 45 &&
     bytes[0] === 0x89 &&
@@ -170,7 +172,7 @@ export function validateKeyVisual(
     };
   }
 
-  const detected = detectedImageMetadata(bytes);
+  const detected = getKeyVisualImageMetadata(bytes);
   if (!detected || detected.contentType !== file.type) {
     return {
       success: false,

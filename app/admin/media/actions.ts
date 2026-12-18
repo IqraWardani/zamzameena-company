@@ -22,12 +22,16 @@ import {
   isMediaUuid,
   MEDIA_PERMISSIONS,
   selectExistingGalleryImagesToRemove,
+  splitGalleryVisibilityUpdates,
   validateGalleryImageEntries,
   validateSubmittedGalleryImageIds,
+  validateSubmittedPublicGalleryImageIds,
   mediaContentReferencesAllowed,
   validateMediaUploadSize,
+  validateMediaUploadTotalBytes,
+  getEffectiveMediaCoverBytes,
   validateMediaPostFormData,
-  validateSingleMediaImageEntry,
+  validateMediaCoverEntry,
   formatMediaPublishDateTimeInput,
   type ValidatedMediaImage,
 } from "@/lib/media/validation";
@@ -159,9 +163,9 @@ export async function createMediaPost(
     };
   }
 
-  const coverResult = await validateSingleMediaImageEntry(
+  const coverResult = await validateMediaCoverEntry(
     formData.get("coverImage"),
-    "Cover Image",
+    "create",
   );
   if ("error" in coverResult) {
     return {
@@ -187,6 +191,16 @@ export async function createMediaPost(
     return {
       error: galleryImageIdsResult.error,
       fieldErrors: { galleryImages: galleryImageIdsResult.error },
+    };
+  }
+  const publicGalleryImageIdsResult = validateSubmittedPublicGalleryImageIds(
+    formData.getAll("publicGalleryImageIds"),
+    galleryImageIdsResult.ids,
+  );
+  if ("error" in publicGalleryImageIdsResult) {
+    return {
+      error: publicGalleryImageIdsResult.error,
+      fieldErrors: { galleryImages: publicGalleryImageIdsResult.error },
     };
   }
   const normalizedContent = normalizeSubmittedMediaContent(validation.data.content);
@@ -253,6 +267,9 @@ export async function createMediaPost(
             originalFilename: file.originalFilename,
             contentType: file.contentType,
             byteSize: BigInt(file.bytes.byteLength),
+            showInPublicGallery: publicGalleryImageIdsResult.ids.has(
+              galleryImageIdsResult.ids[index],
+            ),
             sortOrder: index,
             uploadedByAdminUserId: session.id,
           })),
@@ -322,8 +339,9 @@ export async function updateMediaPost(
       isFeatured: true,
       publishedAt: true,
       coverObjectKey: true,
+      coverByteSize: true,
       galleryImages: {
-        select: { id: true, objectKey: true, sortOrder: true },
+        select: { id: true, objectKey: true, sortOrder: true, byteSize: true },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       },
     },
@@ -386,9 +404,9 @@ export async function updateMediaPost(
     };
   }
 
-  const coverResult = await validateSingleMediaImageEntry(
+  const coverResult = await validateMediaCoverEntry(
     updateFormData.get("coverImage"),
-    "Cover Image",
+    "edit",
   );
   if ("error" in coverResult) {
     return {
@@ -417,19 +435,55 @@ export async function updateMediaPost(
       fieldErrors: { galleryImages: galleryImageIdsResult.error },
     };
   }
-  const uploadSizeError = validateMediaUploadSize(
-    coverResult.file,
-    galleryResult.files,
-  );
-  if (uploadSizeError) {
-    return { error: uploadSizeError };
+  const publicGalleryImageIdsResult = returnToList
+    ? { ids: new Set<string>() }
+    : validateSubmittedPublicGalleryImageIds(
+        updateFormData.getAll("publicGalleryImageIds"),
+        [
+          ...existingPost.galleryImages.map((image) => image.id),
+          ...galleryImageIdsResult.ids,
+        ],
+      );
+  if ("error" in publicGalleryImageIdsResult) {
+    return {
+      error: publicGalleryImageIdsResult.error,
+      fieldErrors: { galleryImages: publicGalleryImageIdsResult.error },
+    };
   }
-
   const removeCover = updateFormData.get("removeCover") === "1";
   const removedGalleryRows = selectExistingGalleryImagesToRemove(
     existingPost.galleryImages,
     updateFormData.getAll("removeGalleryIds"),
   );
+  const coverBytes = getEffectiveMediaCoverBytes(
+    {
+      objectKey: existingPost.coverObjectKey,
+      byteSize: existingPost.coverByteSize,
+    },
+    coverResult.file?.bytes.byteLength ?? null,
+    removeCover,
+  );
+  if (coverBytes === null) {
+    return {
+      error:
+        "Ukuran Cover Image tersimpan tidak tersedia. Ganti atau hapus cover untuk melanjutkan.",
+      fieldErrors: {
+        coverImage:
+          "Ganti atau hapus cover agar ukuran total gambar dapat diverifikasi.",
+      },
+    };
+  }
+  const retainedGalleryBytes = existingPost.galleryImages
+    .filter((image) => !removedGalleryRows.some((removed) => removed.id === image.id))
+    .map((image) => image.byteSize);
+  const uploadSizeError = validateMediaUploadTotalBytes(coverBytes, [
+    ...retainedGalleryBytes,
+    ...galleryResult.files.map((file) => file.bytes.byteLength),
+  ]);
+  if (uploadSizeError) {
+    return { error: uploadSizeError };
+  }
+
   const allowedGalleryIds = new Set([
     ...existingPost.galleryImages
       .filter((image) => !removedGalleryRows.some((removed) => removed.id === image.id))
@@ -506,6 +560,39 @@ export async function updateMediaPost(
         },
       });
 
+      if (!returnToList) {
+        const retainedGalleryIds = existingPost.galleryImages
+          .filter(
+            (image) =>
+              !removedGalleryRows.some((removed) => removed.id === image.id),
+          )
+          .map((image) => image.id);
+        if (retainedGalleryIds.length > 0) {
+          const visibilityUpdates = splitGalleryVisibilityUpdates(
+            retainedGalleryIds,
+            publicGalleryImageIdsResult.ids,
+          );
+          if (visibilityUpdates.privateIds.length > 0) {
+            await transaction.mediaGalleryImage.updateMany({
+              where: {
+                mediaPostId: mediaId,
+                id: { in: visibilityUpdates.privateIds },
+              },
+              data: { showInPublicGallery: false },
+            });
+          }
+          if (visibilityUpdates.publicIds.length > 0) {
+            await transaction.mediaGalleryImage.updateMany({
+              where: {
+                mediaPostId: mediaId,
+                id: { in: visibilityUpdates.publicIds },
+              },
+              data: { showInPublicGallery: true },
+            });
+          }
+        }
+      }
+
       if (removedGalleryRows.length > 0) {
         await transaction.mediaGalleryImage.deleteMany({
           where: {
@@ -524,6 +611,9 @@ export async function updateMediaPost(
             originalFilename: file.originalFilename,
             contentType: file.contentType,
             byteSize: BigInt(file.bytes.byteLength),
+            showInPublicGallery: publicGalleryImageIdsResult.ids.has(
+              galleryImageIdsResult.ids[index],
+            ),
             sortOrder: maxSortOrder + 1 + index,
             uploadedByAdminUserId: session.id,
           })),

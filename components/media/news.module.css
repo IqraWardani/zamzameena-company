@@ -550,8 +550,9 @@
 }
 
 .detailHeader {
-  max-width: 790px;
-  margin: 0 auto 34px;
+  width: min(1100px, calc(100vw - 48px));
+  max-width: none;
+  margin: 0 calc((100% - min(1100px, calc(100vw - 48px))) / 2) 34px;
   text-align: center;
 }
 
@@ -559,10 +560,10 @@
   margin: 14px 0 0;
   color: #1b263b;
   font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(34px, 6vw, 64px);
+  font-size: clamp(30px, 4.4vw, 52px);
   font-weight: 500;
   letter-spacing: -0.045em;
-  line-height: 1.08;
+  line-height: 1.06;
   text-wrap: balance;
 }
 

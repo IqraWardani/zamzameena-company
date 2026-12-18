@@ -749,6 +749,7 @@ model MediaGalleryImage {
   byteSize              BigInt     @map("byte_size")
   caption               String?    @db.VarChar(240)
   sortOrder             Int        @default(0) @map("sort_order")
+  showInPublicGallery   Boolean    @default(true) @map("show_in_public_gallery")
   uploadedByAdminUserId String?    @map("uploaded_by_admin_user_id") @db.Uuid
   createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   mediaPost             MediaPost  @relation(fields: [mediaPostId], references: [id], onDelete: Cascade)

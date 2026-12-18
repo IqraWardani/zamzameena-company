@@ -9,16 +9,22 @@ import {
   normalizeSubmittedMediaContent,
   parseMediaVideoUrl,
   sanitizeMediaDocument,
+  selectPublicMediaGalleryImages,
   serializeMediaDocument,
 } from "../lib/media/rich-content";
 import {
   mediaContentReferencesAllowed,
+  selectExistingGalleryImagesToRemove,
+  splitGalleryVisibilityUpdates,
   validateMediaPostFormData,
+  validateSubmittedPublicGalleryImageIds,
   validateSubmittedGalleryImageIds,
 } from "../lib/media/validation";
 
 const GALLERY_ID = "2fc2f31a-e878-4e31-b0df-f8f16e958f34";
 const OTHER_GALLERY_ID = "7ef7a30c-13de-428c-9192-b4719b2307a2";
+const THIRD_GALLERY_ID = "1bcb847d-1185-49e5-b4f3-0e16328e6f56";
+const FOURTH_GALLERY_ID = "c1853400-9c70-4e6d-85d8-6f9c30d9db3b";
 
 function documentEnvelope(document: unknown, version = 1): string {
   return JSON.stringify({
@@ -36,6 +42,126 @@ test("legacy article content stays readable as text and retains line breaks", ()
   assert.equal(normalized.legacy, true);
   assert.equal(getMediaDocumentText(normalized.document), "First line\nsecond line\n\nAnother paragraph");
   assert.equal(normalized.document.content[0]?.content?.[1]?.type, "hardBreak");
+});
+
+test("public gallery shows only checked images from a four-image selection", () => {
+  const images = [
+    { id: GALLERY_ID, showInPublicGallery: true },
+    { id: OTHER_GALLERY_ID, showInPublicGallery: false },
+    { id: THIRD_GALLERY_ID, showInPublicGallery: true },
+    { id: FOURTH_GALLERY_ID, showInPublicGallery: false },
+  ];
+
+  assert.deepEqual(
+    selectPublicMediaGalleryImages("Legacy article text", images).map(
+      (image) => image.id,
+    ),
+    [GALLERY_ID, THIRD_GALLERY_ID],
+  );
+});
+
+test("public gallery stays hidden when all images are unchecked", () => {
+  const images = [
+    { id: GALLERY_ID, showInPublicGallery: false },
+    { id: OTHER_GALLERY_ID, showInPublicGallery: false },
+  ];
+  assert.deepEqual(
+    selectPublicMediaGalleryImages("Article text", images),
+    [],
+  );
+});
+
+test("checked inline images are omitted from the public gallery by gallery ID", () => {
+  const content = documentEnvelope({
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "Introduction" }],
+      },
+      { type: "galleryImage", attrs: { galleryId: GALLERY_ID } },
+      { type: "galleryImage", attrs: { galleryId: GALLERY_ID } },
+    ],
+  });
+  const images = [
+    { id: GALLERY_ID, showInPublicGallery: true },
+    { id: OTHER_GALLERY_ID, showInPublicGallery: true },
+  ];
+
+  assert.deepEqual(
+    selectPublicMediaGalleryImages(content, images).map((image) => image.id),
+    [OTHER_GALLERY_ID],
+  );
+  assert.deepEqual(
+    selectPublicMediaGalleryImages("Inline image removed", images).map(
+      (image) => image.id,
+    ),
+    [GALLERY_ID, OTHER_GALLERY_ID],
+  );
+});
+
+test("legacy gallery rows remain public until an editor changes their status", () => {
+  const legacyRows = [
+    { id: GALLERY_ID, showInPublicGallery: true },
+    { id: OTHER_GALLERY_ID, showInPublicGallery: true },
+  ];
+  assert.deepEqual(
+    selectPublicMediaGalleryImages("Legacy article body", legacyRows).map(
+      (image) => image.id,
+    ),
+    [GALLERY_ID, OTHER_GALLERY_ID],
+  );
+});
+
+test("public gallery checkbox state is validated and follows image IDs after reordering", () => {
+  const allowedIds = [GALLERY_ID, OTHER_GALLERY_ID, THIRD_GALLERY_ID];
+  const submitted = validateSubmittedPublicGalleryImageIds(
+    [THIRD_GALLERY_ID, GALLERY_ID],
+    allowedIds,
+  );
+  assert.ok("ids" in submitted);
+  if (!("ids" in submitted)) return;
+
+  assert.deepEqual(
+    splitGalleryVisibilityUpdates(
+      [THIRD_GALLERY_ID, OTHER_GALLERY_ID, GALLERY_ID],
+      submitted.ids,
+    ),
+    {
+      publicIds: [THIRD_GALLERY_ID, GALLERY_ID],
+      privateIds: [OTHER_GALLERY_ID],
+    },
+  );
+  assert.deepEqual(
+    validateSubmittedPublicGalleryImageIds(
+      [GALLERY_ID, GALLERY_ID],
+      allowedIds,
+    ),
+    { error: "Pilihan Galeri Publik tidak valid." },
+  );
+  assert.deepEqual(
+    validateSubmittedPublicGalleryImageIds([FOURTH_GALLERY_ID], allowedIds),
+    { error: "Pilihan Galeri Publik tidak valid." },
+  );
+});
+
+test("unchecking public visibility does not remove a stored gallery image", () => {
+  const image = {
+    id: GALLERY_ID,
+    objectKey: "media/gallery/retained.png",
+    showInPublicGallery: false,
+  };
+  const updates = splitGalleryVisibilityUpdates(
+    [image.id],
+    new Set<string>(),
+  );
+  const removals = selectExistingGalleryImagesToRemove([image], []);
+
+  assert.deepEqual(updates, {
+    publicIds: [],
+    privateIds: [image.id],
+  });
+  assert.deepEqual(removals, []);
 });
 
 test("rich article content is canonicalized and unsafe image attributes are discarded", () => {

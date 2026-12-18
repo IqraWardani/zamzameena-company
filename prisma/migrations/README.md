@@ -73,3 +73,8 @@ non-production database.
 `20261209_0013_media_articles_category` adds the built-in `Articles` media category
 only when an equivalent slug or category name is not already present. It adds no
 schema objects and leaves existing categories and article rows unchanged.
+
+`20261218_0014_media_gallery_publication` adds a per-image public-gallery flag with
+a `TRUE` default, preserving the previous public behavior for existing gallery
+images. New uploads explicitly use the editor's checkbox selection. It does not
+change image objects or article content.

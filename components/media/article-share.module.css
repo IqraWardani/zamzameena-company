@@ -1,0 +1,136 @@
+.share {
+  display: flex;
+  max-width: 790px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 12px;
+  margin: -12px auto 30px;
+}
+
+.shareLabel {
+  color: #66778d;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.shareActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.shareButton {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
+}
+
+.shareButton:hover {
+  transform: translateY(-1px);
+}
+
+.shareButton:active {
+  transform: translateY(0);
+}
+
+.shareButton:focus-visible {
+  outline: 3px solid #d4af37;
+  outline-offset: 3px;
+}
+
+.shareActions .shareButton {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.facebook {
+  background: #1466d5;
+  border-color: #1466d5;
+}
+
+.facebook:hover {
+  background: #1157b7;
+  border-color: #1157b7;
+}
+
+.facebookIcon {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+.whatsapp {
+  background: #137a3d;
+  border-color: #137a3d;
+}
+
+.whatsapp:hover {
+  background: #105f30;
+  border-color: #105f30;
+}
+
+.copyLink {
+  background: #edf1f5;
+  border-color: #cbd4df;
+}
+
+.shareActions .copyLink {
+  color: #1b263b;
+}
+
+.copyLink:hover {
+  background: #dfe6ee;
+  border-color: #b7c3d1;
+}
+
+.feedback {
+  flex-basis: 100%;
+  color: #36465c;
+  font-size: 13px;
+  text-align: center;
+}
+
+.success {
+  color: #23603c;
+}
+
+.error {
+  color: #a12632;
+}
+
+@media (max-width: 480px) {
+  .share {
+    margin-bottom: 24px;
+  }
+
+  .shareButton {
+    padding-inline: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shareButton {
+    transition: none;
+  }
+}

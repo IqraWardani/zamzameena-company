@@ -65,11 +65,14 @@ export type AdminMediaEditPost = {
   publishedAt: Date | null;
   coverObjectKey: string | null;
   coverFilename: string | null;
+  coverByteSize: bigint | null;
   galleryImages: {
     id: string;
     originalFilename: string;
     caption: string | null;
     sortOrder: number;
+    byteSize: bigint;
+    showInPublicGallery: boolean;
   }[];
 };
 
@@ -248,12 +251,15 @@ export async function getAdminMediaPostForEdit(
       publishedAt: true,
       coverObjectKey: true,
       coverFilename: true,
+      coverByteSize: true,
       galleryImages: {
         select: {
           id: true,
           originalFilename: true,
           caption: true,
           sortOrder: true,
+          byteSize: true,
+          showInPublicGallery: true,
         },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       },
@@ -336,6 +342,7 @@ export type PublicMediaArticle = Omit<PublicMediaListItem, "isFeatured"> & {
     caption: string | null;
     originalFilename: string;
     sortOrder: number;
+    showInPublicGallery: boolean;
   }[];
 };
 
@@ -353,6 +360,8 @@ export async function getPublishedMediaBySlug(slug: string) {
       content: true,
       publishedAt: true,
       coverObjectKey: true,
+      coverContentType: true,
+      coverByteSize: true,
       category: { select: { slug: true, name: true } },
       galleryImages: {
         select: {
@@ -360,6 +369,7 @@ export async function getPublishedMediaBySlug(slug: string) {
           caption: true,
           originalFilename: true,
           sortOrder: true,
+          showInPublicGallery: true,
         },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       },

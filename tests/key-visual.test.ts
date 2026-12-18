@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  getKeyVisualImageMetadata,
   isSupportedKeyVisualMetadata,
   MAX_KEY_VISUAL_BYTES,
   MAX_KEY_VISUAL_DIMENSION,
@@ -66,6 +67,20 @@ test("Key Visual validation recognizes the allowed raster formats", () => {
         originalFilename: name,
       },
     );
+  }
+});
+
+test("Key Visual metadata reports the actual dimensions and MIME type", () => {
+  for (const [contentType, bytes, width, height] of [
+    ["image/png", pngBytes(1200, 630), 1200, 630],
+    ["image/jpeg", jpegBytes(2880, 1620), 2880, 1620],
+    ["image/webp", webpBytes(960, 720), 960, 720],
+  ] as const) {
+    assert.deepEqual(getKeyVisualImageMetadata(bytes), {
+      contentType,
+      width,
+      height,
+    });
   }
 });
 

@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import type { MediaFormActionState } from "@/app/admin/media/actions";
 import { MediaBlockEditor } from "@/components/admin/media/media-block-editor";
 import styles from "@/components/admin/media/media-post-form.module.css";
@@ -12,15 +13,34 @@ import {
   MAX_KEY_VISUAL_BYTES,
 } from "@/lib/key-visual/validation";
 import {
+  getEffectiveMediaCoverBytes,
   MAX_MEDIA_GALLERY_FILES,
   MAX_MEDIA_UPLOAD_BYTES,
+  omitUnselectedEditCover,
 } from "@/lib/media/validation";
+import {
+  replaceGalleryFormDataFiles,
+  revokeAllGalleryPreviewUrls,
+  revokeRemovedGalleryPreviewUrls,
+  validateGalleryFileSelection,
+  validateGalleryFormSubmission,
+} from "@/lib/media/gallery-selection";
 import type {
   AdminMediaEditPost,
   MediaCategoryItem,
 } from "@/lib/media/queries";
 
 const initialState: MediaFormActionState = {};
+
+function replaceGalleryInputFiles(
+  input: HTMLInputElement,
+  files: readonly File[],
+) {
+  const transfer = new DataTransfer();
+  files.forEach((file) => transfer.items.add(file));
+  input.files = transfer.files;
+  return Array.from(input.files ?? []);
+}
 
 export function MediaPostForm({
   mode,
@@ -60,7 +80,33 @@ export function MediaPostForm({
   const [gallerySelectionBytes, setGallerySelectionBytes] = useState(0);
   const [galleryError, setGalleryError] = useState("");
   const [removedGalleryIds, setRemovedGalleryIds] = useState<string[]>([]);
+  const formRef = useRef<HTMLFormElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const galleryPreviewUrlsRef = useRef(new Set<string>());
+
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+
+    const handleFormData = (event: FormDataEvent) => {
+      replaceGalleryFormDataFiles(
+        event.formData,
+        Array.from(galleryInputRef.current?.files ?? []),
+      );
+      if (mode !== "edit") return;
+      const coverInput = form.querySelector<HTMLInputElement>("#media-cover");
+      omitUnselectedEditCover(
+        event.formData,
+        mode,
+        (coverInput?.files?.length ?? 0) > 0,
+      );
+    };
+
+    form.addEventListener("formdata", handleFormData);
+    return () => {
+      form.removeEventListener("formdata", handleFormData);
+    };
+  }, [mode]);
 
   useEffect(() => {
     if (!coverPreviewUrl) return;
@@ -68,18 +114,52 @@ export function MediaPostForm({
   }, [coverPreviewUrl]);
 
   useEffect(() => {
-    return () => {
-      for (const preview of galleryPreviews) {
-        URL.revokeObjectURL(preview.url);
-      }
-    };
+    const retainedUrls = new Set(galleryPreviews.map((preview) => preview.url));
+    revokeRemovedGalleryPreviewUrls(
+      galleryPreviewUrlsRef.current,
+      retainedUrls,
+      URL.revokeObjectURL,
+    );
   }, [galleryPreviews]);
+
+  useEffect(() => {
+    const activeUrls = galleryPreviewUrlsRef.current;
+    return () => {
+      revokeAllGalleryPreviewUrls(activeUrls, URL.revokeObjectURL);
+    };
+  }, []);
 
   function handleTitleChange(nextTitle: string) {
     setTitle(nextTitle);
     if (!slugTouched) {
       setSlug(slugify(nextTitle));
     }
+  }
+
+  function getRetainedGalleryBytes() {
+    if (mode !== "edit" || !initialValues) return BigInt(0);
+    return initialValues.galleryImages
+      .filter((image) => !removedGalleryIds.includes(image.id))
+      .reduce((total, image) => total + image.byteSize, BigInt(0));
+  }
+
+  function getCoverBytesInUse(): bigint | null {
+    if (mode !== "edit") return BigInt(coverSelectionBytes);
+    return getEffectiveMediaCoverBytes(
+      {
+        objectKey: initialValues?.coverObjectKey ?? null,
+        byteSize: initialValues?.coverByteSize ?? null,
+      },
+      coverPreviewUrl ? coverSelectionBytes : null,
+      removeCover,
+    );
+  }
+
+  function getOtherMediaBytesInUse(): bigint | null {
+    const coverBytes = getCoverBytesInUse();
+    return coverBytes === null
+      ? null
+      : coverBytes + getRetainedGalleryBytes();
   }
 
   function handleCoverChange(input: HTMLInputElement) {
@@ -108,7 +188,12 @@ export function MediaPostForm({
       return;
     }
 
-    if (file.size + gallerySelectionBytes > MAX_MEDIA_UPLOAD_BYTES) {
+    if (
+      BigInt(file.size) +
+        BigInt(gallerySelectionBytes) +
+        getRetainedGalleryBytes() >
+      BigInt(MAX_MEDIA_UPLOAD_BYTES)
+    ) {
       input.value = "";
       setCoverSelectionBytes(0);
       setCoverError("Ukuran total Cover Image dan seluruh gambar galeri maksimal 8 MB.");
@@ -127,60 +212,129 @@ export function MediaPostForm({
 
     const previousFiles = galleryPreviews.map((preview) => preview.file);
     const incomingFiles = Array.from(fileList);
-    const files = [...previousFiles, ...incomingFiles];
     const restorePreviousSelection = () => {
-      const transfer = new DataTransfer();
-      previousFiles.forEach((file) => transfer.items.add(file));
-      input.files = transfer.files;
+      return replaceGalleryInputFiles(input, previousFiles);
     };
-    if (files.length > MAX_MEDIA_GALLERY_FILES) {
+    const otherMediaBytes = getOtherMediaBytesInUse();
+    if (otherMediaBytes === null) {
       restorePreviousSelection();
-      setGalleryError(`Maksimal ${MAX_MEDIA_GALLERY_FILES} file galeri dapat diunggah.`);
+      setGalleryError(
+        "Ukuran Cover Image tersimpan tidak tersedia. Ganti atau hapus cover untuk melanjutkan.",
+      );
+      return;
+    }
+    const selection = validateGalleryFileSelection(
+      previousFiles,
+      incomingFiles,
+      otherMediaBytes,
+    );
+    if (!selection.ok) {
+      const restoredFiles = restorePreviousSelection();
+      setGalleryError(
+        restoredFiles.length === previousFiles.length
+          ? selection.error
+          : "Pilihan file galeri sebelumnya tidak dapat dipulihkan. Pilih ulang gambar.",
+      );
       return;
     }
 
-    for (const file of files) {
-      if (!isSupportedKeyVisualMetadata(file.name, file.type)) {
-        restorePreviousSelection();
-        setGalleryError(`${file.name}: Pilih file PNG, JPG, atau WEBP yang valid.`);
-        return;
-      }
-      if (!file.size || file.size > MAX_KEY_VISUAL_BYTES) {
-        restorePreviousSelection();
-        setGalleryError(`File "${file.name}" harus berukuran 1 byte hingga 8 MB.`);
-        return;
-      }
-    }
-
-    const totalGalleryBytes = files.reduce((total, file) => total + file.size, 0);
-    if (coverSelectionBytes + totalGalleryBytes > MAX_MEDIA_UPLOAD_BYTES) {
+    const selectedFiles = replaceGalleryInputFiles(input, selection.files);
+    if (selectedFiles.length !== selection.files.length) {
       restorePreviousSelection();
-      setGalleryError("Ukuran total Cover Image dan seluruh gambar galeri maksimal 8 MB.");
+      setGalleryError("File galeri tidak dapat disiapkan. Pilih ulang gambar.");
       return;
     }
 
-    const addedPreviews = incomingFiles.map((file) => ({
+    const nextPreviews = selectedFiles.map((file, index) => {
+      const existingPreview = galleryPreviews[index];
+      if (existingPreview) return { ...existingPreview, file };
+
+      const url = URL.createObjectURL(file);
+      galleryPreviewUrlsRef.current.add(url);
+      return {
         id: crypto.randomUUID(),
         name: file.name,
-        url: URL.createObjectURL(file),
+        url,
         file,
-      }));
-    setGalleryPreviews((current) => [...current, ...addedPreviews]);
-    setGallerySelectionBytes(totalGalleryBytes);
-    const transfer = new DataTransfer();
-    files.forEach((file) => transfer.items.add(file));
-    input.files = transfer.files;
+      };
+    });
+    setGalleryPreviews(nextPreviews);
+    setGallerySelectionBytes(
+      selectedFiles.reduce((total, file) => total + file.size, 0),
+    );
   }
 
   function removeGalleryPreview(id: string) {
     const nextPreviews = galleryPreviews.filter((preview) => preview.id !== id);
-    setGalleryPreviews(nextPreviews);
-    setGallerySelectionBytes(
-      nextPreviews.reduce((total, preview) => total + preview.file.size, 0),
+    const input = galleryInputRef.current;
+    if (!input) return;
+
+    const selectedFiles = replaceGalleryInputFiles(
+      input,
+      nextPreviews.map((preview) => preview.file),
     );
-    const transfer = new DataTransfer();
-    nextPreviews.forEach((preview) => transfer.items.add(preview.file));
-    if (galleryInputRef.current) galleryInputRef.current.files = transfer.files;
+    if (selectedFiles.length !== nextPreviews.length) {
+      replaceGalleryInputFiles(
+        input,
+        galleryPreviews.map((preview) => preview.file),
+      );
+      setGalleryError("File galeri tidak dapat diperbarui. Coba lagi.");
+      return;
+    }
+
+    setGalleryError("");
+    setGalleryPreviews(
+      nextPreviews.map((preview, index) => ({
+        ...preview,
+        file: selectedFiles[index],
+      })),
+    );
+    setGallerySelectionBytes(
+      selectedFiles.reduce((total, file) => total + file.size, 0),
+    );
+  }
+
+  function handleSubmitCapture(event: FormEvent<HTMLFormElement>) {
+    if (coverError) {
+      event.preventDefault();
+      return;
+    }
+
+    const input = galleryInputRef.current;
+    if (!input) return;
+
+    const selectedFiles = Array.from(input.files ?? []);
+    const coverFile = event.currentTarget.querySelector<HTMLInputElement>(
+      'input[name="coverImage"]',
+    )?.files?.[0];
+    const otherMediaBytes = getOtherMediaBytesInUse();
+    if (otherMediaBytes === null) {
+      event.preventDefault();
+      setCoverError(
+        "Ukuran Cover Image tersimpan tidak tersedia. Ganti atau hapus cover untuk melanjutkan.",
+      );
+      return;
+    }
+    if (mode === "create" && !coverFile) {
+      event.preventDefault();
+      setCoverError("Cover Image wajib diunggah.");
+      return;
+    }
+    if (coverFile && !coverFile.size) {
+      event.preventDefault();
+      setCoverError("File Cover Image tidak boleh kosong.");
+      return;
+    }
+    const error = validateGalleryFormSubmission(
+      selectedFiles,
+      galleryPreviews,
+      otherMediaBytes,
+      galleryError,
+    );
+    if (error) {
+      event.preventDefault();
+      setGalleryError(error);
+    }
   }
 
   const existingCoverUrl =
@@ -189,7 +343,12 @@ export function MediaPostForm({
       : null;
 
   return (
-    <form action={formAction} className={`zas-admin-data-form zas-media-form ${styles.form}`}>
+    <form
+      action={formAction}
+      className={`zas-admin-data-form zas-media-form ${styles.form}`}
+      onSubmitCapture={handleSubmitCapture}
+      ref={formRef}
+    >
       {state.error && (
         <p className="zas-admin-login-error" role="alert">
           {state.error}
@@ -304,7 +463,9 @@ export function MediaPostForm({
           <p>Unggah gambar utama yang mewakili artikel.</p>
         </div>
         <div className="zas-media-form-field">
-          <label htmlFor="media-cover">Pilih gambar sampul</label>
+          <label htmlFor="media-cover">
+            Pilih gambar sampul{mode === "create" ? " *" : ""}
+          </label>
           {(coverPreviewUrl || existingCoverUrl) && (
             <div className="zas-media-cover-preview">
               <Image
@@ -324,7 +485,10 @@ export function MediaPostForm({
                 {mode === "edit" && initialValues?.coverObjectKey && !coverPreviewUrl && (
                   <button
                     className="zas-admin-small-button"
-                    onClick={() => setRemoveCover(true)}
+                    onClick={() => {
+                      setRemoveCover(true);
+                      setCoverError("");
+                    }}
                     type="button"
                   >
                     Hapus Cover
@@ -340,10 +504,14 @@ export function MediaPostForm({
             onChange={(event) => {
               handleCoverChange(event.currentTarget);
             }}
+            required={mode === "create"}
             type="file"
           />
           <input name="removeCover" type="hidden" value={removeCover ? "1" : "0"} />
           <small className="zas-media-field-help">
+            {mode === "edit" && initialValues?.coverObjectKey
+              ? "Biarkan kosong untuk mempertahankan cover saat ini. "
+              : ""}
             Format PNG, JPEG, atau WebP (maksimal 8 MB).
           </small>
           {(coverError || state.fieldErrors?.coverImage) && (
@@ -461,6 +629,14 @@ export function MediaPostForm({
                     />
                     <span className="zas-media-gallery-filename">{preview.name}</span>
                     <span className="zas-media-gallery-filename">Available to insert inline</span>
+                    <label className="zas-media-gallery-public">
+                      <input
+                        name="publicGalleryImageIds"
+                        type="checkbox"
+                        value={preview.id}
+                      />
+                      Tampilkan di Galeri Publik
+                    </label>
                     <button
                       className="zas-admin-small-button"
                       onClick={() => removeGalleryPreview(preview.id)}
@@ -483,7 +659,7 @@ export function MediaPostForm({
                 </p>
                 <div className="zas-media-gallery-grid">
                   {initialValues.galleryImages.map((image) => (
-                    <label className="zas-media-gallery-item" key={image.id}>
+                    <div className="zas-media-gallery-item" key={image.id}>
                       <Image
                         alt={image.originalFilename}
                         height={112}
@@ -495,7 +671,7 @@ export function MediaPostForm({
                       <span className="zas-media-gallery-filename">
                         {image.originalFilename}
                       </span>
-                      <span className="zas-media-gallery-remove">
+                      <label className="zas-media-gallery-remove">
                         <input
                           checked={removedGalleryIds.includes(image.id)}
                           name="removeGalleryIds"
@@ -510,8 +686,17 @@ export function MediaPostForm({
                           value={image.id}
                         />
                         Hapus saat disimpan
-                      </span>
-                    </label>
+                      </label>
+                      <label className="zas-media-gallery-public">
+                        <input
+                          defaultChecked={image.showInPublicGallery}
+                          name="publicGalleryImageIds"
+                          type="checkbox"
+                          value={image.id}
+                        />
+                        Tampilkan di Galeri Publik
+                      </label>
+                    </div>
                   ))}
                 </div>
               </div>

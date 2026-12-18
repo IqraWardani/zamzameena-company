@@ -70,13 +70,46 @@ export function validateMediaUploadSize(
   coverFile: ValidatedMediaImage | null,
   galleryFiles: readonly ValidatedMediaImage[],
 ): string | null {
-  const totalBytes =
-    (coverFile?.bytes.byteLength ?? 0) +
-    galleryFiles.reduce((total, file) => total + file.bytes.byteLength, 0);
+  return validateMediaUploadTotalBytes(
+    coverFile?.bytes.byteLength ?? 0,
+    galleryFiles.map((file) => file.bytes.byteLength),
+  );
+}
 
-  return totalBytes > MAX_MEDIA_UPLOAD_BYTES
+export function validateMediaUploadTotalBytes(
+  coverBytes: number | bigint,
+  galleryBytes: readonly (number | bigint)[],
+): string | null {
+  const totalBytes =
+    BigInt(coverBytes) +
+    galleryBytes.reduce<bigint>(
+      (total, bytes) => total + BigInt(bytes),
+      BigInt(0),
+    );
+
+  return totalBytes > BigInt(MAX_MEDIA_UPLOAD_BYTES)
     ? "Ukuran total Cover Image dan seluruh gambar galeri maksimal 8 MB."
     : null;
+}
+
+export function getEffectiveMediaCoverBytes(
+  existingCover: { objectKey: string | null; byteSize: bigint | null },
+  replacementBytes: number | null,
+  removeExistingCover: boolean,
+): bigint | null {
+  if (replacementBytes !== null) return BigInt(replacementBytes);
+  if (removeExistingCover || !existingCover.objectKey) return BigInt(0);
+  return existingCover.byteSize;
+}
+
+export function omitUnselectedEditCover(
+  formData: FormData,
+  mode: "create" | "edit",
+  hasSelectedFile: boolean,
+) {
+  if (mode === "edit" && !hasSelectedFile) {
+    formData.delete("coverImage");
+  }
 }
 
 export function slugifyMediaTitle(title: string): string {
@@ -106,6 +139,35 @@ export function validateSubmittedGalleryImageIds(
     return { error: "ID gambar galeri baru bertabrakan dengan gambar yang sudah ada." };
   }
   return { ids };
+}
+
+export function validateSubmittedPublicGalleryImageIds(
+  entries: readonly FormDataEntryValue[],
+  allowedIds: readonly string[],
+): { ids: Set<string> } | { error: string } {
+  const ids = entries.filter(
+    (entry): entry is string => typeof entry === "string" && isMediaUuid(entry),
+  );
+  if (
+    ids.length !== entries.length ||
+    new Set(ids).size !== ids.length ||
+    ids.some((id) => !allowedIds.includes(id))
+  ) {
+    return { error: "Pilihan Galeri Publik tidak valid." };
+  }
+  return { ids: new Set(ids) };
+}
+
+export function splitGalleryVisibilityUpdates(
+  galleryImageIds: readonly string[],
+  publicGalleryImageIds: ReadonlySet<string>,
+): { publicIds: string[]; privateIds: string[] } {
+  const publicIds: string[] = [];
+  const privateIds: string[] = [];
+  for (const id of galleryImageIds) {
+    (publicGalleryImageIds.has(id) ? publicIds : privateIds).push(id);
+  }
+  return { publicIds, privateIds };
 }
 
 export function mediaContentReferencesAllowed(
@@ -285,6 +347,18 @@ export async function validateSingleMediaImageEntry(
       originalFilename: validation.originalFilename,
     },
   };
+}
+
+export async function validateMediaCoverEntry(
+  entry: FormDataEntryValue | null,
+  mode: "create" | "edit",
+): Promise<{ file: ValidatedMediaImage | null } | { error: string }> {
+  const result = await validateSingleMediaImageEntry(entry, "Cover Image");
+  if ("error" in result) return result;
+  if (mode === "create" && !result.file) {
+    return { error: "Cover Image wajib diunggah." };
+  }
+  return result;
 }
 
 export async function validateGalleryImageEntries(

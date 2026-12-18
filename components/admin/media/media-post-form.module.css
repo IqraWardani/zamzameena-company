@@ -210,7 +210,27 @@
   overflow-wrap: anywhere;
 }
 
+.form :global(.zas-media-gallery-public) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--zas-ink);
+  font-size: 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
 .mediaCard :global(.zas-media-gallery-remove input[type="checkbox"]) {
+  width: 18px;
+  min-height: 18px;
+  padding: 0;
+  border: 1px solid #9aa8b8;
+  background: #fff;
+  color-scheme: light;
+  accent-color: #9a7413;
+}
+
+.form :global(.zas-media-gallery-public input[type="checkbox"]) {
   width: 18px;
   min-height: 18px;
   padding: 0;

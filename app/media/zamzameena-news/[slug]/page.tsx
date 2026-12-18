@@ -2,13 +2,18 @@ import { cache } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArticleShare } from "@/components/media/article-share";
 import { NewsArticleCard } from "@/components/media/news-article-card";
 import { NewsImage } from "@/components/media/news-image";
 import {
   getMediaContentDescription,
   MediaRichContent,
 } from "@/components/media/media-rich-content";
+import { getKeyVisualImageMetadata } from "@/lib/key-visual/validation";
 import styles from "@/components/media/news.module.css";
+import { readMediaImageObject } from "@/lib/media/storage";
+import { MAX_MEDIA_IMAGE_BYTES } from "@/lib/media/validation";
+import { selectPublicMediaGalleryImages } from "@/lib/media/rich-content";
 import {
   getPublishedMediaBySlug,
   listPublishedMedia,
@@ -18,6 +23,16 @@ import { DEFAULT_TIMEZONE } from "@/lib/shared/date-time";
 const SITE_ORIGIN = "https://zamzameena.com";
 const NEWS_PATH = "/media/zamzameena-news";
 const getCachedPublishedArticle = cache(getPublishedMediaBySlug);
+type PublishedArticle = NonNullable<
+  Awaited<ReturnType<typeof getPublishedMediaBySlug>>
+>;
+
+function articleCanonicalUrl(slug: string): string {
+  return new URL(
+    `${NEWS_PATH}/${encodeURIComponent(slug)}`,
+    SITE_ORIGIN,
+  ).toString();
+}
 
 type NewsArticlePageProps = {
   params: Promise<{ slug: string }>;
@@ -26,6 +41,50 @@ type NewsArticlePageProps = {
 function articleDescription(excerpt: string | null, content: string): string {
   const description = excerpt?.trim() || content;
   return description.slice(0, 180) || "News and activities from Zamzameena.";
+}
+
+async function articleSocialImage(article: PublishedArticle) {
+  const imageUrl = article.coverObjectKey
+    ? new URL(
+        `/api/public/media/image?slug=${encodeURIComponent(article.slug)}`,
+        SITE_ORIGIN,
+      ).toString()
+    : new URL("/images/figma/home-hero.webp", SITE_ORIGIN).toString();
+
+  if (!article.coverObjectKey) {
+    return {
+      url: imageUrl,
+      width: 2000,
+      height: 1497,
+      type: "image/webp",
+      alt: article.title,
+    };
+  }
+
+  if (!article.coverContentType || article.coverByteSize === null) {
+    throw new Error("Published media cover metadata is incomplete.");
+  }
+
+  const bytes = await readMediaImageObject(
+    article.coverObjectKey,
+    MAX_MEDIA_IMAGE_BYTES,
+  );
+  if (bytes.byteLength !== Number(article.coverByteSize)) {
+    throw new Error("Published media cover size does not match its metadata.");
+  }
+
+  const imageMetadata = getKeyVisualImageMetadata(bytes);
+  if (!imageMetadata || imageMetadata.contentType !== article.coverContentType) {
+    throw new Error("Published media cover format could not be verified.");
+  }
+
+  return {
+    url: imageUrl,
+    width: imageMetadata.width,
+    height: imageMetadata.height,
+    type: imageMetadata.contentType,
+    alt: article.title,
+  };
 }
 
 function formatPublicationDate(date: Date): string {
@@ -47,17 +106,12 @@ export async function generateMetadata({
     };
   }
 
-  const canonicalUrl = `${SITE_ORIGIN}${NEWS_PATH}/${encodeURIComponent(article.slug)}`;
+  const canonicalUrl = articleCanonicalUrl(article.slug);
   const description = articleDescription(
     article.excerpt,
     getMediaContentDescription(article.content),
   );
-  const imageUrl = article.coverObjectKey
-    ? new URL(
-        `/api/public/media/image?slug=${encodeURIComponent(article.slug)}`,
-        SITE_ORIGIN,
-      ).toString()
-    : undefined;
+  const image = await articleSocialImage(article);
 
   return {
     title: { absolute: `${article.title} | Zamzameena News` },
@@ -72,13 +126,13 @@ export async function generateMetadata({
       ...(article.publishedAt
         ? { publishedTime: article.publishedAt.toISOString() }
         : {}),
-      ...(imageUrl ? { images: [{ url: imageUrl, alt: article.title }] } : {}),
+      images: [image],
     },
     twitter: {
-      card: imageUrl ? "summary_large_image" : "summary",
+      card: "summary_large_image",
       title: article.title,
       description,
-      ...(imageUrl ? { images: [imageUrl] } : {}),
+      images: [image],
     },
   };
 }
@@ -96,6 +150,10 @@ export default async function ZamzameenaNewsArticlePage({
     limit: 3,
     page: 1,
   });
+  const publicGalleryImages = selectPublicMediaGalleryImages(
+    article.content,
+    article.galleryImages,
+  );
   return (
     <main className={styles.detailPage} id="main-content">
       <article className={styles.detailInner}>
@@ -118,6 +176,11 @@ export default async function ZamzameenaNewsArticlePage({
           </div>
           <h1>{article.title}</h1>
         </header>
+
+        <ArticleShare
+          articleTitle={article.title}
+          articleUrl={articleCanonicalUrl(article.slug)}
+        />
 
         <div className={styles.detailCover}>
           {article.coverObjectKey ? (
@@ -150,9 +213,9 @@ export default async function ZamzameenaNewsArticlePage({
           />
         </div>
 
-        {article.galleryImages.length > 0 && (
+        {publicGalleryImages.length > 0 && (
           <section aria-label="Article gallery" className={styles.articleGallery}>
-            {article.galleryImages.map((image) => (
+            {publicGalleryImages.map((image) => (
               <figure className={styles.galleryItem} key={image.id}>
                 <div className={styles.galleryImageFrame}>
                   <NewsImage
