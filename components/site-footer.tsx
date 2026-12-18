@@ -10,12 +10,7 @@ export function SiteFooter() {
       <div className="home-design-footer-main">
         <div className="home-design-footer-brand">
           <Link href="/" aria-label="Zamzameena Ainsa Synergy home">
-            <Image
-              src="/images/figma/footer-logo.webp"
-              alt="Zamzameena Holding Division logo"
-              width={100}
-              height={67}
-            />
+            <Image src="/images/figma/footer-logo.png" alt="Zamzameena Holding Division logo" width={100} height={67} />
           </Link>
           <p>{footer.description}</p>
           <a className="home-design-footer-email" href={`mailto:${footer.email}`}>
@@ -23,13 +18,7 @@ export function SiteFooter() {
           </a>
           <div className="home-design-social-icons" aria-label="Social media">
             {footer.socialIcons.map((social) => (
-              <Image
-                key={social.name}
-                src={social.src}
-                alt={social.name}
-                width={20}
-                height={20}
-              />
+              <Image key={social.name} src={social.src} alt={social.name} width={20} height={20} />
             ))}
           </div>
         </div>
@@ -50,11 +39,7 @@ export function SiteFooter() {
           <ul>
             {footer.connectLinks.map((link) => (
               <li key={link.label}>
-                <a
-                  href={link.href}
-                  target={link.href.startsWith("http") ? "_blank" : undefined}
-                  rel={link.href.startsWith("http") ? "noreferrer" : undefined}
-                >
+                <a href={link.href} target={link.href.startsWith("http") ? "_blank" : undefined} rel={link.href.startsWith("http") ? "noreferrer" : undefined}>
                   {link.label}
                 </a>
               </li>
@@ -63,9 +48,7 @@ export function SiteFooter() {
         </div>
       </div>
 
-      <p className="home-design-copyright">
-        © {new Date().getFullYear()} Zamzameena Ainsa Synergy. All rights reserved.
-      </p>
+      <p className="home-design-copyright">© {new Date().getFullYear()} Zamzameena Ainsa Synergy. All rights reserved.</p>
     </footer>
   );
 }

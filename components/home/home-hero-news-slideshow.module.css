@@ -1,0 +1,20 @@
+.carousel {
+  position: relative;
+  min-height: 850px;
+  overflow: hidden;
+  isolation: isolate;
+  background: #24333b;
+}
+
+@media (max-width: 767px) {
+  .carousel {
+    min-height: 690px;
+  }
+}
+
+@media (max-width: 420px) {
+  .carousel {
+    min-height: 640px;
+  }
+}
+

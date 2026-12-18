@@ -311,6 +311,7 @@ export async function countPublishedMedia(input: {
 
 export async function listLatestPublishedMedia(input: {
   categorySlug?: string;
+  limit?: number | null;
   now?: Date;
 } = {}): Promise<PublicMediaHeroItem[]> {
   const now = input.now ?? new Date();
@@ -331,7 +332,7 @@ export async function listLatestPublishedMedia(input: {
       { createdAt: "desc" },
       { id: "desc" },
     ],
-    take: 5,
+    ...(input.limit === null ? {} : { take: input.limit ?? 5 }),
   });
 }
 

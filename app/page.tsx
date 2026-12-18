@@ -3,6 +3,7 @@ import { CtaBanner } from "@/components/cta-banner";
 import { EcosystemSection } from "@/components/home/ecosystem-section";
 import { FoundersSection } from "@/components/home/founders-section";
 import { HomeHero } from "@/components/home/home-hero";
+import { HomeHeroNewsSlideshow } from "@/components/home/home-hero-news-slideshow";
 import { HomeHighlights } from "@/components/home/home-highlights";
 import { SmartMarketSection } from "@/components/home/smart-market-section";
 import { ZamzameenaNewsSection } from "@/components/home/zamzameena-news-section";
@@ -24,7 +25,9 @@ export default function Home() {
   return (
     <div className="home-design">
       <main id="main-content">
-        <HomeHero />
+        <HomeHeroNewsSlideshow>
+          <HomeHero />
+        </HomeHeroNewsSlideshow>
         <HomeHighlights />
         <EcosystemSection />
         <SmartMarketSection />
