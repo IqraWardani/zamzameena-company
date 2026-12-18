@@ -8493,6 +8493,43 @@ body:has(.zas-admin-route) {
   color: #111 !important;
 }
 
+.home-design-footer-connect-link {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  transition: color 180ms ease;
+}
+
+.home-design-footer-connect-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.home-design-footer-connect-icon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  align-items: center;
+  justify-content: center;
+  color: currentColor;
+  opacity: 0.72;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.home-design-footer-connect-icon img,
+.home-design-footer-connect-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.home-design-footer-column a:hover .home-design-footer-connect-icon {
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
 .home-design-copyright {
   margin: 66px 0 0;
   color: #212121;
@@ -9631,6 +9668,22 @@ body:has(.zas-admin-route) {
   .home-design-footer-column li,
   .home-design-footer-column a {
     font-size: 13px;
+  }
+
+  .home-design-footer-connect-link {
+    gap: 6px;
+  }
+
+  .home-design-footer-connect-icon {
+    width: 16px;
+    height: 16px;
+    flex-basis: 16px;
+  }
+
+  .home-design-footer-connect-icon img,
+  .home-design-footer-connect-icon svg {
+    width: 16px;
+    height: 16px;
   }
 
   .home-design-copyright {
