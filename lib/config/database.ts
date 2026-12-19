@@ -23,7 +23,9 @@ function requiredDatabaseUrl(
   if (!value) {
     throw new Error(`Missing required database configuration: ${name}.`);
   }
-  return normalizeDatabaseUrl(value);
+  return name === "EVENT_DATABASE_URL"
+    ? normalizeEventDatabaseUrl(value)
+    : value;
 }
 
 function resolveDatabaseUrls(env: DatabaseEnvironment): {
@@ -40,7 +42,7 @@ function resolveDatabaseUrls(env: DatabaseEnvironment): {
   return { cms, event };
 }
 
-function normalizeDatabaseUrl(value: string): string {
+function normalizeEventDatabaseUrl(value: string): string {
   let normalized = value;
   if (normalized.includes("pooler.supabase.com:5432")) {
     normalized = normalized.replace(

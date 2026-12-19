@@ -4,7 +4,45 @@ import {
   assertDatabaseEnvironment,
   assertDistinctDatabaseServerIdentities,
   assertDistinctDatabaseTargets,
+  getCmsDatabaseUrl,
+  getEventDatabaseUrl,
 } from "../lib/config/database";
+
+function withDatabaseEnvironment<T>(
+  cmsDatabaseUrl: string,
+  eventDatabaseUrl: string,
+  callback: () => T,
+): T {
+  const previousCmsDatabaseUrl = process.env.CMS_DATABASE_URL;
+  const previousEventDatabaseUrl = process.env.EVENT_DATABASE_URL;
+  const previousCmsTestMode = process.env.CMS_TEST_MODE;
+  const previousPublicCmsTestMode = process.env.NEXT_PUBLIC_CMS_TEST_MODE;
+  process.env.CMS_DATABASE_URL = cmsDatabaseUrl;
+  process.env.EVENT_DATABASE_URL = eventDatabaseUrl;
+  delete process.env.CMS_TEST_MODE;
+  delete process.env.NEXT_PUBLIC_CMS_TEST_MODE;
+
+  try {
+    return callback();
+  } finally {
+    if (previousCmsDatabaseUrl === undefined) {
+      delete process.env.CMS_DATABASE_URL;
+    } else {
+      process.env.CMS_DATABASE_URL = previousCmsDatabaseUrl;
+    }
+    if (previousEventDatabaseUrl === undefined) {
+      delete process.env.EVENT_DATABASE_URL;
+    } else {
+      process.env.EVENT_DATABASE_URL = previousEventDatabaseUrl;
+    }
+    if (previousCmsTestMode !== undefined) {
+      process.env.CMS_TEST_MODE = previousCmsTestMode;
+    }
+    if (previousPublicCmsTestMode !== undefined) {
+      process.env.NEXT_PUBLIC_CMS_TEST_MODE = previousPublicCmsTestMode;
+    }
+  }
+}
 
 test("requires both database URLs before either domain client is initialized", () => {
   assert.throws(
@@ -20,6 +58,42 @@ test("requires both database URLs before either domain client is initialized", (
         EVENT_DATABASE_URL: "postgresql://local:local@127.0.0.1:24102/event_test",
       }),
     /CMS_DATABASE_URL/,
+  );
+});
+
+test("preserves the CMS Session Pooler port and connection mode", () => {
+  const cmsUrl =
+    "postgresql://postgres.cmsref:fixture@aws-0-region.pooler.supabase.com:5432/postgres?sslmode=require";
+  const eventUrl =
+    "postgresql://event:fixture@db.eventref.supabase.co:5432/postgres";
+
+  const result = withDatabaseEnvironment(cmsUrl, eventUrl, getCmsDatabaseUrl);
+
+  assert.equal(result, cmsUrl);
+});
+
+test("preserves the CMS direct connection URL", () => {
+  const cmsUrl =
+    "postgresql://cms:fixture@db.cmsref.supabase.co:5432/postgres?sslmode=require";
+  const eventUrl =
+    "postgresql://event:fixture@db.eventref.supabase.co:5432/postgres";
+
+  const result = withDatabaseEnvironment(cmsUrl, eventUrl, getCmsDatabaseUrl);
+
+  assert.equal(result, cmsUrl);
+});
+
+test("keeps the existing Event pooler URL normalization", () => {
+  const cmsUrl =
+    "postgresql://cms:fixture@db.cmsref.supabase.co:5432/postgres";
+  const eventUrl =
+    "postgresql://postgres.eventref:fixture@aws-0-region.pooler.supabase.com:5432/postgres";
+
+  const result = withDatabaseEnvironment(cmsUrl, eventUrl, getEventDatabaseUrl);
+
+  assert.equal(
+    result,
+    "postgresql://postgres.eventref:fixture@aws-0-region.pooler.supabase.com:6543/postgres?uselibpqcompat=true",
   );
 });
 
@@ -42,6 +116,25 @@ test("rejects different credentials or pooler ports for the same Supabase projec
         "postgresql://postgres.projectref:local@aws-0-region.pooler.supabase.com:6543/postgres?sslmode=require",
       ),
     /separate database targets/,
+  );
+});
+
+test("rejects invalid CMS and Event database URLs", () => {
+  assert.throws(
+    () =>
+      assertDistinctDatabaseTargets(
+        "not-a-postgresql-url",
+        "postgresql://event:fixture@db.eventref.supabase.co:5432/postgres",
+      ),
+    /CMS_DATABASE_URL must be a valid PostgreSQL connection URL/,
+  );
+  assert.throws(
+    () =>
+      assertDistinctDatabaseTargets(
+        "postgresql://cms:fixture@db.cmsref.supabase.co:5432/postgres",
+        "not-a-postgresql-url",
+      ),
+    /EVENT_DATABASE_URL must be a valid PostgreSQL connection URL/,
   );
 });
 
