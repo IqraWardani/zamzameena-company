@@ -18,3 +18,10 @@ services:
       PORT: "3000"
     ports:
       - "127.0.0.1:3000:3000"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.zas-web.rule=Host(`zamzameena.com`) || Host(`www.zamzameena.com`)"
+      - "traefik.http.routers.zas-web.entrypoints=websecure"
+      - "traefik.http.routers.zas-web.tls=true"
+      - "traefik.http.routers.zas-web.tls.certresolver=letsencrypt"
+      - "traefik.http.services.zas-web.loadbalancer.server.port=3000"
