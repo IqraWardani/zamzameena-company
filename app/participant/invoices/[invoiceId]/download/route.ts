@@ -1,6 +1,6 @@
 import { createInvoicePdf } from "@/lib/invoices/pdf";
 import { getParticipantSession } from "@/lib/participant/session";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 export const runtime = "nodejs";
 

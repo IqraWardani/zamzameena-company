@@ -1,7 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
-import { getDatabaseUrl } from "../lib/config/database";
-import { hashAdminPassword } from "../lib/security/password-hash";
+import { PrismaClient } from "../generated/cms";
+import { getCmsDatabaseUrl } from "../lib/config/database";
 
 function prompt(label: string, hidden = false): Promise<string> {
   if (!process.stdin.isTTY || !process.stdin.setRawMode) {
@@ -54,8 +53,7 @@ async function provisionAdmin() {
 
   const email = (await prompt("Administrator email: ")).trim().toLowerCase();
   const fullName = (await prompt("Administrator full name: ")).trim();
-  const password = await prompt("New password (input hidden): ", true);
-  const passwordConfirmation = await prompt("Confirm password (input hidden): ", true);
+  const authUserId = (await prompt("Verified Supabase Auth user ID: ")).trim();
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) {
     throw new Error("Enter a valid email address (maximum 320 characters).");
@@ -63,20 +61,30 @@ async function provisionAdmin() {
   if (!fullName || fullName.length > 160) {
     throw new Error("Enter a name between 1 and 160 characters.");
   }
-  if (password.length < 12 || password.length > 128) {
-    throw new Error("Password must be between 12 and 128 characters.");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(authUserId)) {
+    throw new Error("Enter the verified UUID of the existing Supabase Auth user.");
   }
-  if (password !== passwordConfirmation) {
-    throw new Error("Password confirmation does not match.");
-  }
-
   const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: getDatabaseUrl() }),
+    adapter: new PrismaPg({ connectionString: getCmsDatabaseUrl() }),
   });
 
   try {
-    const passwordHash = await hashAdminPassword(password);
     const adminUser = await prisma.$transaction(async (transaction) => {
+      const byAuthId = await transaction.adminUser.findUnique({
+        where: { authUserId },
+        select: { id: true, email: true },
+      });
+      if (byAuthId && byAuthId.email !== email) {
+        throw new Error("The Auth identity is already linked to a different admin email.");
+      }
+      const byEmail = await transaction.adminUser.findUnique({
+        where: { email },
+        select: { id: true, authUserId: true },
+      });
+      if (byEmail && byEmail.authUserId !== authUserId) {
+        throw new Error("This email is already linked to a different or unmapped admin identity.");
+      }
+
       const permissionsToGrant = [
         ["admin.dashboard.view", "View admin dashboard"],
         ["events.read", "View assigned events"],
@@ -114,16 +122,29 @@ async function provisionAdmin() {
           }),
         ),
       );
-      const user = await transaction.adminUser.create({
-        data: { email, fullName, passwordHash },
-        select: { id: true },
-      });
+      const user = byAuthId
+        ? await transaction.adminUser.update({
+            where: { id: byAuthId.id },
+            data: { fullName, status: "active" },
+            select: { id: true },
+          })
+        : await transaction.adminUser.create({
+            data: { authUserId, email, fullName, status: "active" },
+            select: { id: true },
+          });
 
-      await transaction.adminUserRole.create({
-        data: {
+      await transaction.adminUserRole.upsert({
+        where: {
+          adminUserId_roleId: {
+            adminUserId: user.id,
+            roleId: role.id,
+          },
+        },
+        create: {
           adminUserId: user.id,
           roleId: role.id,
         },
+        update: {},
       });
       const existingPermissionCodes = new Set(
         (

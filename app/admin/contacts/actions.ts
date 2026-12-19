@@ -1,11 +1,11 @@
 "use server";
 
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/cms";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import { prisma } from "@/lib/db";
+import { cmsPrisma as prisma } from "@/lib/db/cms";
 
 export type ContactStatusActionState = {
   error?: string;

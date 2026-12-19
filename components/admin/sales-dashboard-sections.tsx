@@ -12,7 +12,7 @@ import {
 } from "@/components/admin/sales-member-form";
 import { SalesMemberDialog } from "@/components/admin/sales-member-dialog";
 import { ClientSalesCharts } from "@/components/admin/client-sales-charts";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import { isSalesPosition } from "@/lib/sales/hierarchy";
 import { SALES_POSITION_LABELS, type SalesPosition } from "@/lib/sales/labels";
 import { calculateSalesTargetAchievement } from "@/lib/sales/target-achievement";

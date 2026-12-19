@@ -9,7 +9,6 @@ export type CheckInTicket = {
 };
 
 export type CheckInTransaction = {
-  isStaffAuthorized(adminUserId: string, eventId: string): Promise<boolean>;
   findTicketByCode(ticketCode: string): Promise<CheckInTicket | null>;
   lockRegistration(registrationId: string): Promise<void>;
   findTicketForRegistration(
@@ -33,6 +32,7 @@ export type CheckInTransaction = {
 };
 
 export type CheckInRepository = {
+  isStaffAuthorized(adminUserId: string, eventId: string): Promise<boolean>;
   transaction<T>(work: (transaction: CheckInTransaction) => Promise<T>): Promise<T>;
 };
 
@@ -113,11 +113,11 @@ export async function checkInByTicketCode(
 ): Promise<CheckInResult> {
   const ticketCode = input.ticketCode.trim().toUpperCase();
   if (!isValidCode(ticketCode)) return { status: "invalid_ticket" };
+  if (!(await repository.isStaffAuthorized(input.adminUserId, input.eventId))) {
+    return { status: "access_denied" };
+  }
 
   return repository.transaction(async (transaction) => {
-    if (!(await transaction.isStaffAuthorized(input.adminUserId, input.eventId))) {
-      return { status: "access_denied" };
-    }
     if (input.merchandiseReceived !== true) {
       return { status: "merchandise_required" };
     }
@@ -140,10 +140,10 @@ export async function checkInByRegistrationSearch(
     merchandiseReceived: boolean;
   },
 ): Promise<CheckInResult> {
+  if (!(await repository.isStaffAuthorized(input.adminUserId, input.eventId))) {
+    return { status: "access_denied" };
+  }
   return repository.transaction(async (transaction) => {
-    if (!(await transaction.isStaffAuthorized(input.adminUserId, input.eventId))) {
-      return { status: "access_denied" };
-    }
     if (input.merchandiseReceived !== true) {
       return { status: "merchandise_required" };
     }

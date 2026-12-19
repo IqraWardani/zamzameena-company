@@ -5,7 +5,7 @@ import { logout } from "@/app/admin/actions";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 export default async function AdminEventsPage() {
   const { session, decision } = await requireAdminPermission(

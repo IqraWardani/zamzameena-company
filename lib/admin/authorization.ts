@@ -1,12 +1,13 @@
 import "server-only";
 
 import { cookies } from "next/headers";
-import { prisma } from "@/lib/db";
+import { cmsPrisma } from "@/lib/db/cms";
+import { eventPrisma } from "@/lib/db/event";
 import { authorizeAdmin, type AdminPrincipal, type AuthorizationDecision } from "@/lib/admin/access-policy";
 import { logAdminAudit } from "@/lib/admin/audit";
 import { adminSessionCookie, readAdminSessionToken } from "@/lib/admin/session";
 
-export type AdminSession = AdminPrincipal & {
+export type AdminSession = Omit<AdminPrincipal, "eventIds"> & {
   email: string;
   fullName: string;
 };
@@ -29,7 +30,7 @@ export async function getAdminSession(): Promise<AdminSession | null> {
     const claims = await readAdminSessionToken(token);
     if (!claims) return null;
 
-    const adminUser = await prisma.adminUser.findUnique({
+    const adminUser = await cmsPrisma.adminUser.findUnique({
       where: { id: claims.adminUserId },
       select: {
         id: true,
@@ -50,7 +51,6 @@ export async function getAdminSession(): Promise<AdminSession | null> {
             },
           },
         },
-        eventAssignments: { select: { eventId: true } },
       },
     });
 
@@ -70,14 +70,76 @@ export async function getAdminSession(): Promise<AdminSession | null> {
       email: adminUser.email,
       fullName: adminUser.fullName,
       permissions: [...permissions],
-      eventIds: adminUser.eventAssignments.map((assignment) => assignment.eventId),
       roleCodes: [...roleCodes],
     };
   } catch (error) {
     if (isNextSignal(error)) throw error;
-    console.error("Failed to retrieve admin session:", error);
+    console.error("Failed to retrieve admin session.");
     return null;
   }
+}
+
+export async function getAdminEventIds(adminUserId: string): Promise<string[]> {
+  const assignments = await eventPrisma.eventStaffAssignment.findMany({
+    where: { adminUserId },
+    select: { eventId: true },
+    orderBy: { assignedAt: "asc" },
+  });
+  return assignments.map(({ eventId }) => eventId);
+}
+
+export async function isAdminAuthorizedForEvent(
+  adminUserId: string,
+  permissionCode: string,
+  eventId: string,
+  excludeRoleCode?: string,
+): Promise<boolean> {
+  if (
+    !await isAdminCurrentlyAuthorized(
+      adminUserId,
+      permissionCode,
+      excludeRoleCode,
+    )
+  ) {
+    return false;
+  }
+
+  const assignment = await eventPrisma.eventStaffAssignment.findUnique({
+    where: { eventId_adminUserId: { eventId, adminUserId } },
+    select: { eventId: true },
+  });
+  return Boolean(assignment);
+}
+
+export async function isAdminCurrentlyAuthorized(
+  adminUserId: string,
+  permissionCode: string,
+  excludeRoleCode?: string,
+): Promise<boolean> {
+  const adminUser = await cmsPrisma.adminUser.findFirst({
+    where: {
+      id: adminUserId,
+      status: "active",
+      userRoles: {
+        some: {
+          role: {
+            permissions: {
+              some: { permission: { code: permissionCode } },
+            },
+          },
+        },
+      },
+      ...(excludeRoleCode
+        ? {
+            NOT: {
+              userRoles: { some: { role: { code: excludeRoleCode } } },
+            },
+          }
+        : {}),
+    },
+    select: { id: true },
+  });
+  return Boolean(adminUser);
 }
 
 export async function requireAdminPermission(
@@ -86,7 +148,18 @@ export async function requireAdminPermission(
   eventId?: string,
 ): Promise<{ session: AdminSession | null; decision: AuthorizationDecision }> {
   const session = await getAdminSession();
-  const decision = authorizeAdmin(session, permissionCode, eventId);
+  let decision = authorizeAdmin(session, permissionCode);
+  if (decision.allowed && eventId && session) {
+    const assignment = await eventPrisma.eventStaffAssignment.findUnique({
+      where: {
+        eventId_adminUserId: { eventId, adminUserId: session.id },
+      },
+      select: { eventId: true },
+    });
+    if (!assignment) {
+      decision = { allowed: false, reason: "event_scope_denied" };
+    }
+  }
 
   if (session && !decision.allowed) {
     await logAdminAudit({

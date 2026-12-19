@@ -9,10 +9,11 @@ export type AdminNavigationItem = {
 
 export function getAdminNavigationItems(
   session: AdminSession,
+  hasEventAssignments: boolean,
 ): AdminNavigationItem[] {
   const canManageKeyVisuals =
     session.permissions.includes(EVENT_PERMISSIONS.update) &&
-    session.eventIds.length > 0;
+    hasEventAssignments;
 
   return [
     { permission: EVENT_PERMISSIONS.read, href: "/admin/events", label: "Daftar Event" },

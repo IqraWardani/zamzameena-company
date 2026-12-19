@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import {
   createEventKeyVisualObjectKey,
   deleteEventKeyVisualObject,
@@ -46,6 +46,18 @@ async function authorizeEventKeyVisual(eventId: string) {
   if (!event) return { error: "Event tidak ditemukan dalam daftar Event yang ditugaskan kepada Anda." } as const;
 
   return { event, session } as const;
+}
+
+async function hasCurrentEventPermission(
+  adminUserId: string,
+  eventId: string,
+): Promise<boolean> {
+  const { session, decision } = await requireAdminPermission(
+    EVENT_PERMISSIONS.update,
+    `/admin/events/${eventId}/key-visual`,
+    eventId,
+  );
+  return session?.id === adminUserId && decision.allowed;
 }
 
 function revalidateKeyVisualViews(eventId: string, eventSlug: string) {
@@ -122,7 +134,7 @@ export async function uploadEventKeyVisual(
     ) {
       console.error("Key Visual upload blocked: Supabase Storage configuration is incomplete.");
       return {
-        error: "Supabase Storage belum dikonfigurasi. Periksa SUPABASE_URL, SUPABASE_SECRET_KEY, dan SUPABASE_STORAGE_BUCKET di .env.local, lalu restart server.",
+        error: "Supabase Storage belum dikonfigurasi. Periksa EVENT_SUPABASE_URL, EVENT_SUPABASE_SECRET_KEY, dan EVENT_SUPABASE_STORAGE_BUCKET di .env.local, lalu restart server.",
       };
     }
 
@@ -130,6 +142,15 @@ export async function uploadEventKeyVisual(
     return {
       error: "File belum berhasil diunggah ke storage. Key Visual sebelumnya tetap aktif; periksa konfigurasi dan akses storage.",
     };
+  }
+
+  if (!await hasCurrentEventPermission(authorized.session.id, eventId)) {
+    try {
+      await deleteEventKeyVisualObject(objectKey);
+    } catch (error) {
+      logKeyVisualFailure("storage", error);
+    }
+    return { error: "Akses ditolak. Izin administrator telah berubah." };
   }
 
   try {
@@ -211,6 +232,10 @@ export async function deleteEventKeyVisual(
     select: { id: true, objectKey: true, isActive: true },
   });
   if (!visual) return { error: "Key Visual tidak ditemukan." };
+
+  if (!await hasCurrentEventPermission(authorized.session.id, eventId)) {
+    return { error: "Akses ditolak. Izin administrator telah berubah." };
+  }
 
   try {
     await prisma.$transaction(async (transaction) => {

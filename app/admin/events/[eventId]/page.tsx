@@ -19,7 +19,8 @@ import {
   permissionForEventTransition,
 } from "@/lib/admin/event-validation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
-import { prisma } from "@/lib/db";
+import { cmsPrisma } from "@/lib/db/cms";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 type EventDetailPageProps = {
   params: Promise<{ eventId: string }>;
@@ -62,9 +63,7 @@ export default async function AdminEventDetailPage({
     },
     include: {
       eventAssignments: {
-        include: {
-          adminUser: { select: { id: true, email: true, fullName: true } },
-        },
+        select: { adminUserId: true },
         orderBy: { assignedAt: "asc" },
       },
       ticketTypes: {
@@ -80,6 +79,14 @@ export default async function AdminEventDetailPage({
     },
   });
   if (!event) notFound();
+  const assignedAdminIds = event.eventAssignments.map(({ adminUserId }) => adminUserId);
+  const assignedAdmins = assignedAdminIds.length
+    ? await cmsPrisma.adminUser.findMany({
+        where: { id: { in: assignedAdminIds } },
+        select: { id: true, email: true, fullName: true },
+      })
+    : [];
+  const assignedAdminsById = new Map(assignedAdmins.map((admin) => [admin.id, admin]));
 
   const missingPublishFields = getMissingEventPublishFields(event);
   const canEdit = event.status === "draft" &&
@@ -223,17 +230,22 @@ export default async function AdminEventDetailPage({
       <section className="zas-admin-card zas-admin-wide-card">
         <h2>Event staff</h2>
         <ul className="zas-admin-staff-list">
-          {event.eventAssignments.map(({ adminUser }) => (
-            <li key={adminUser.id}>
-              <span><strong>{adminUser.fullName}</strong> · {adminUser.email}</span>
-              {canManageStaff && adminUser.id !== session.id && (
+          {event.eventAssignments.map(({ adminUserId }) => {
+            const adminUser = assignedAdminsById.get(adminUserId);
+            return (
+            <li key={adminUserId}>
+              <span>
+                <strong>{adminUser?.fullName ?? "Akun admin tidak ditemukan"}</strong>
+                {" · "}{adminUser?.email ?? adminUserId}
+              </span>
+              {canManageStaff && adminUserId !== session.id && (
                 <RemoveStaffForm
                   action={removeEventStaff.bind(null, event.id)}
-                  adminUserId={adminUser.id}
+                  adminUserId={adminUserId}
                 />
               )}
             </li>
-          ))}
+          );})}
         </ul>
         {canManageStaff && (
           <AssignStaffForm action={assignEventStaff.bind(null, event.id)} />

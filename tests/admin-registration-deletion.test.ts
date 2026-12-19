@@ -65,6 +65,8 @@ function createFakeDatabase(
   };
 
   const database: RegistrationDeletionDatabase = {
+    findRegistrationEventId: async () => state.registration.eventId,
+    isAdminAuthorized: async () => state.authorized,
     async transaction<T>(
       work: (transaction: RegistrationDeletionTransaction) => Promise<T>,
     ): Promise<T> {
@@ -72,7 +74,6 @@ function createFakeDatabase(
       const transaction: RegistrationDeletionTransaction = {
         lockRegistration: async () => {},
         findRegistration: async () => structuredClone(staged.registration),
-        isAdminAuthorized: async () => staged.authorized,
         getTimestamp: async () => new Date("2027-01-01T00:00:00.000Z"),
         cancelRegistration: async ({ cancelledAt, cancellationReason }) => {
           staged.registration.status = "cancelled";

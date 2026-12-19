@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
+import { cmsPrisma } from "@/lib/db/cms";
 import {
   createEventKeyVisualObjectKey,
   deleteEventKeyVisualObject,
@@ -44,6 +45,20 @@ async function assertAdminPermission(permission: string, route: string, eventId?
   if (!session) redirect("/admin/login");
   if (!decision.allowed) redirect("/admin/access-denied");
   return session;
+}
+
+async function hasCurrentAdminPermission(
+  adminUserId: string,
+  permission: string,
+  route: string,
+  eventId?: string,
+): Promise<boolean> {
+  const { session, decision } = await requireAdminPermission(
+    permission,
+    route,
+    eventId,
+  );
+  return session?.id === adminUserId && decision.allowed;
 }
 
 function isUniqueConflict(error: unknown): boolean {
@@ -149,6 +164,17 @@ export async function createEvent(
         error: "Upload Key Visual gagal. Event belum dibuat; periksa konfigurasi storage lalu coba kembali.",
       };
     }
+  }
+
+  if (
+    !await hasCurrentAdminPermission(
+      session.id,
+      EVENT_PERMISSIONS.create,
+      "/admin/events/new",
+    )
+  ) {
+    if (uploaded && objectKey) await cleanUnreferencedKeyVisual(objectKey);
+    return { error: "Akses ditolak. Izin administrator telah berubah." };
   }
 
   let event: { id: string };
@@ -274,6 +300,18 @@ export async function updateEvent(
         error: "Upload Key Visual gagal. KV yang lama tetap digunakan; periksa konfigurasi storage lalu coba kembali.",
       };
     }
+  }
+
+  if (
+    !await hasCurrentAdminPermission(
+      session.id,
+      EVENT_PERMISSIONS.update,
+      `/admin/events/${eventId}`,
+      eventId,
+    )
+  ) {
+    if (uploaded && objectKey) await cleanUnreferencedKeyVisual(objectKey);
+    return { error: "Akses ditolak. Izin administrator telah berubah." };
   }
 
   let removedObjectKey: string | null = null;
@@ -435,6 +473,17 @@ export async function transitionEventStatus(
     eventId,
   );
 
+  if (
+    !await hasCurrentAdminPermission(
+      session.id,
+      permission,
+      `/admin/events/${eventId}`,
+      eventId,
+    )
+  ) {
+    redirect("/admin/access-denied");
+  }
+
   let publishRequirementsMissing: string[] = [];
   await prisma.$transaction(async (transaction) => {
     const current = await transaction.event.findFirst({
@@ -531,6 +580,25 @@ export async function assignEventStaff(
   }
 
   try {
+    const target = await cmsPrisma.adminUser.findUnique({
+      where: { email },
+      select: { id: true, status: true },
+    });
+    if (!target || target.status !== "active") {
+      throw new Error("NO_ACTIVE_ADMIN");
+    }
+
+    if (
+      !await hasCurrentAdminPermission(
+        session.id,
+        EVENT_PERMISSIONS.manageStaff,
+        `/admin/events/${eventId}/staff`,
+        eventId,
+      )
+    ) {
+      throw new Error("ACCESS_REVOKED");
+    }
+
     await prisma.$transaction(async (transaction) => {
       const event = await transaction.event.findFirst({
         where: {
@@ -540,14 +608,6 @@ export async function assignEventStaff(
         select: { id: true },
       });
       if (!event) throw new Error("Event not found in your assigned scope.");
-
-      const target = await transaction.adminUser.findUnique({
-        where: { email },
-        select: { id: true, status: true },
-      });
-      if (!target || target.status !== "active") {
-        throw new Error("NO_ACTIVE_ADMIN");
-      }
 
       const assignment = await transaction.eventStaffAssignment.upsert({
         where: { eventId_adminUserId: { eventId, adminUserId: target.id } },
@@ -574,6 +634,9 @@ export async function assignEventStaff(
       const message = "Tidak ada akun administrator aktif dengan email tersebut.";
       return { error: message, fieldErrors: { email: message } };
     }
+    if (error instanceof Error && error.message === "ACCESS_REVOKED") {
+      return { error: "Akses ditolak. Izin administrator telah berubah." };
+    }
     console.error("Event staff assignment failed.");
     return { error: "Staf belum berhasil ditambahkan. Periksa koneksi lalu coba lagi." };
   }
@@ -594,6 +657,17 @@ export async function removeEventStaff(
   const adminUserId = formData.get("adminUserId");
   if (typeof adminUserId !== "string" || !UUID_PATTERN.test(adminUserId)) {
     throw new Error("Invalid administrator account identifier.");
+  }
+
+  if (
+    !await hasCurrentAdminPermission(
+      session.id,
+      EVENT_PERMISSIONS.manageStaff,
+      `/admin/events/${eventId}/staff`,
+      eventId,
+    )
+  ) {
+    redirect("/admin/access-denied");
   }
 
   await prisma.$transaction(async (transaction) => {
@@ -639,6 +713,17 @@ export async function createTicketType(
   const result = validateTicketTypeForm(formData);
   if (!result.success) {
     return { error: result.error, fieldErrors: result.fieldErrors };
+  }
+
+  if (
+    !await hasCurrentAdminPermission(
+      session.id,
+      EVENT_PERMISSIONS.manageTickets,
+      `/admin/events/${eventId}/tickets`,
+      eventId,
+    )
+  ) {
+    return { error: "Akses ditolak. Izin administrator telah berubah." };
   }
 
   try {
@@ -700,6 +785,17 @@ export async function updateTicketType(
   const result = validateTicketTypeForm(formData);
   if (!result.success) {
     return { error: result.error, fieldErrors: result.fieldErrors };
+  }
+
+  if (
+    !await hasCurrentAdminPermission(
+      session.id,
+      EVENT_PERMISSIONS.manageTickets,
+      `/admin/events/${eventId}/tickets`,
+      eventId,
+    )
+  ) {
+    return { error: "Akses ditolak. Izin administrator telah berubah." };
   }
 
   try {

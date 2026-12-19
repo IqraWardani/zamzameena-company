@@ -5,7 +5,7 @@ import { EventWizard } from "@/components/admin/event-create-wizard";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 type EditEventPageProps = {
   params: Promise<{ eventId: string }>;

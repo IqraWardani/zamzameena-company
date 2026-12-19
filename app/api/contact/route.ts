@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { cmsPrisma as prisma } from "@/lib/db/cms";
 import {
   submitContactMessage,
   type ContactInboxRepository,
@@ -50,7 +50,7 @@ const contactInboxRepository: ContactInboxRepository = {
         data: input,
         select: { id: true },
       });
-      await transaction.notificationDelivery.create({
+      await transaction.cmsNotificationDelivery.create({
         data: {
           channel: "internal",
           templateKey: "contact_submission_received",

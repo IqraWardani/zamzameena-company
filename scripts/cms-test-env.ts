@@ -483,26 +483,41 @@ function loadCmsTestEnvironment(): void {
 
 function applyStackEnvironment(status: StackStatus): void {
   const connection = getConnectionEnvironment(status);
-  process.env.DATABASE_URL = connection.databaseUrl;
-  process.env.SUPABASE_URL = connection.apiUrl;
+  process.env.CMS_DATABASE_URL = connection.databaseUrl;
+  process.env.CMS_SUPABASE_URL = connection.apiUrl;
   process.env.NEXT_PUBLIC_SUPABASE_URL = connection.apiUrl;
-  process.env.SUPABASE_SECRET_KEY = connection.secretKey;
+  process.env.CMS_SUPABASE_SECRET_KEY = connection.secretKey;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = connection.anonKey;
   assertCmsTestEnvironment(process.env);
 }
 
 function isAllowedPrismaCommand(args: readonly string[]): boolean {
   const allowedCommands = [
-    ["generate"],
-    ["validate"],
-    ["migrate", "status"],
-    ["migrate", "deploy"],
+    ["cms", "generate"],
+    ["cms", "validate"],
+    ["cms", "migrate", "status"],
+    ["cms", "migrate", "deploy"],
+    ["event", "generate"],
+    ["event", "validate"],
+    ["event", "migrate", "status"],
   ];
   return allowedCommands.some(
     (command) =>
       command.length === args.length &&
       command.every((value, index) => args[index] === value),
   );
+}
+
+function prismaCommand(args: readonly string[]): string[] {
+  const [domain, ...prismaArgs] = args;
+  if (domain !== "cms" && domain !== "event") {
+    throw new Error("Choose the `cms` or `event` Prisma configuration.");
+  }
+  return [
+    resolve(projectRoot, "node_modules/prisma/build/index.js"),
+    ...prismaArgs,
+    `--config=prisma.${domain}.config.ts`,
+  ];
 }
 
 async function main(): Promise<void> {
@@ -529,11 +544,7 @@ async function main(): Promise<void> {
           resolve(projectRoot, "node_modules/next/dist/bin/next"),
           "dev",
         ]
-      : [
-          resolve(projectRoot, "node_modules/prisma/build/index.js"),
-          ...prismaArgs,
-          "--schema=prisma/schema.prisma",
-        ];
+      : prismaCommand(prismaArgs);
   process.exitCode = await runChild(process.execPath, command);
 }
 

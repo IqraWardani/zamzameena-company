@@ -1,6 +1,7 @@
 import "server-only";
 
-import { prisma } from "@/lib/db";
+import { Prisma } from "@/generated/cms";
+import { cmsPrisma as prisma } from "@/lib/db/cms";
 import { authorizeAdmin } from "@/lib/admin/access-policy";
 import { logAdminAudit } from "@/lib/admin/audit";
 import type { AdminSession } from "@/lib/admin/authorization";
@@ -18,6 +19,44 @@ async function assertCanManageRoles(actor: AdminSession) {
   }
 }
 
+async function actorCanManageRoles(
+  transaction: Prisma.TransactionClient,
+  actorAdminUserId: string,
+): Promise<boolean> {
+  const actor = await transaction.adminUser.findFirst({
+    where: {
+      id: actorAdminUserId,
+      status: "active",
+      userRoles: {
+        some: {
+          role: {
+            permissions: {
+              some: {
+                permission: { code: "admin.roles.manage" },
+              },
+            },
+          },
+        },
+      },
+    },
+    select: { id: true },
+  });
+  return Boolean(actor);
+}
+
+async function recordRoleManagementDenial(actor: AdminSession): Promise<never> {
+  await logAdminAudit({
+    action: "access_denied",
+    entityType: "admin_user_role",
+    actorAdminUserId: actor.id,
+    metadata: {
+      permission: "admin.roles.manage",
+      reason: "permission_revoked_during_request",
+    },
+  });
+  throw new Error("The current administrator is not allowed to manage roles.");
+}
+
 export async function assignRoleToAdmin(
   actor: AdminSession,
   adminUserId: string,
@@ -25,11 +64,13 @@ export async function assignRoleToAdmin(
 ): Promise<void> {
   await assertCanManageRoles(actor);
 
-  await prisma.$transaction(async (transaction) => {
+  const authorized = await prisma.$transaction(async (transaction) => {
+    if (!await actorCanManageRoles(transaction, actor.id)) return false;
+
     const existing = await transaction.adminUserRole.findUnique({
       where: { adminUserId_roleId: { adminUserId, roleId } },
     });
-    if (existing) return;
+    if (existing) return true;
 
     await transaction.adminUserRole.create({
       data: {
@@ -47,7 +88,9 @@ export async function assignRoleToAdmin(
         metadata: { roleId },
       },
     });
-  });
+    return true;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  if (!authorized) await recordRoleManagementDenial(actor);
 }
 
 export async function removeRoleFromAdmin(
@@ -57,11 +100,13 @@ export async function removeRoleFromAdmin(
 ): Promise<void> {
   await assertCanManageRoles(actor);
 
-  await prisma.$transaction(async (transaction) => {
+  const authorized = await prisma.$transaction(async (transaction) => {
+    if (!await actorCanManageRoles(transaction, actor.id)) return false;
+
     const removed = await transaction.adminUserRole.deleteMany({
       where: { adminUserId, roleId },
     });
-    if (removed.count === 0) return;
+    if (removed.count === 0) return true;
 
     await transaction.auditLog.create({
       data: {
@@ -72,5 +117,7 @@ export async function removeRoleFromAdmin(
         metadata: { roleId },
       },
     });
-  });
+    return true;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  if (!authorized) await recordRoleManagementDenial(actor);
 }

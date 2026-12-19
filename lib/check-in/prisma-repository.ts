@@ -1,7 +1,8 @@
 import "server-only";
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { isAdminAuthorizedForEvent } from "@/lib/admin/authorization";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import type {
   CheckInRepository,
   CheckInTicket,
@@ -34,33 +35,13 @@ function mapTicket(
 }
 
 export const prismaCheckInRepository: CheckInRepository = {
+  isStaffAuthorized: (adminUserId, eventId) =>
+    isAdminAuthorizedForEvent(adminUserId, "checkins.record", eventId),
   transaction<T>(
     work: (transaction: CheckInTransaction) => Promise<T>,
   ): Promise<T> {
     return prisma.$transaction(async (transaction) => {
       const repositoryTransaction: CheckInTransaction = {
-        async isStaffAuthorized(adminUserId, eventId) {
-          const staff = await transaction.adminUser.findFirst({
-            where: {
-              id: adminUserId,
-              status: "active",
-              eventAssignments: { some: { eventId } },
-              userRoles: {
-                some: {
-                  role: {
-                    permissions: {
-                      some: {
-                        permission: { code: "checkins.record" },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-            select: { id: true },
-          });
-          return Boolean(staff);
-        },
         async findTicketByCode(ticketCode) {
           return mapTicket(
             await transaction.ticket.findUnique({

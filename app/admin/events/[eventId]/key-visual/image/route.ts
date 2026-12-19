@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { MAX_KEY_VISUAL_BYTES } from "@/lib/key-visual/validation";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import { readEventKeyVisualObject } from "@/lib/key-visual/storage";
 
 export const runtime = "nodejs";

@@ -2,10 +2,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { logout } from "@/app/admin/actions";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
-import { requireAdminPermission } from "@/lib/admin/authorization";
+import {
+  getAdminEventIds,
+  requireAdminPermission,
+} from "@/lib/admin/authorization";
 import { getAvailableAdminDashboardChoices } from "@/lib/admin/dashboard-choices";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 const eventStatusLabels: Record<string, string> = {
   draft: "Draft",
@@ -38,7 +41,7 @@ export default async function AdminDashboard() {
   const canReviewPayments = session.permissions.includes(
     EVENT_PERMISSIONS.reviewPayments,
   );
-  const eventIds = [...session.eventIds];
+  const eventIds = await getAdminEventIds(session.id);
 
   const [recentEvents, recentRegistrations, pendingVerificationCount] =
     canReadEvents && eventIds.length > 0

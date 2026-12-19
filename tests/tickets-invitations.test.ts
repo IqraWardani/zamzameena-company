@@ -45,7 +45,10 @@ class MemoryTicketIssue implements TicketIssueTransaction {
 }
 
 class MemoryInvitationRepository implements InvitationCollectionRepository {
-  authorized = true;
+  rolePermissionActive = true;
+  eventAssignmentActive = true;
+  authorizationCheck?: () => Promise<boolean>;
+  transactionCalls = 0;
   registration = {
     id: REGISTRATION_ID,
     eventId: EVENT_ID,
@@ -66,12 +69,20 @@ class MemoryInvitationRepository implements InvitationCollectionRepository {
   auditEntries: Array<{ method: string; registrationId: string }> = [];
   checkIns: string[] = [];
 
+  isStaffAuthorized(_adminUserId: string, eventId: string): Promise<boolean> {
+    if (this.authorizationCheck) return this.authorizationCheck();
+    return Promise.resolve(
+      this.rolePermissionActive &&
+        this.eventAssignmentActive &&
+        eventId === EVENT_ID,
+    );
+  }
+
   transaction<T>(
     work: (transaction: InvitationCollectionTransaction) => Promise<T>,
   ): Promise<T> {
+    this.transactionCalls += 1;
     const transaction: InvitationCollectionTransaction = {
-      isStaffAuthorized: async (_adminUserId, eventId) =>
-        this.authorized && eventId === EVENT_ID,
       lockInvitationCode: async () => {},
       findInvitationCode: async (_eventId, code) =>
         code === CODE ? this.code : null,
@@ -227,7 +238,7 @@ test("repeated invitation collection is rejected and does not create check-ins",
 
 test("staff cannot collect invitations for an event outside their assignment", async () => {
   const repository = new MemoryInvitationRepository();
-  repository.authorized = false;
+  repository.eventAssignmentActive = false;
   const result = await collectInvitationByCode(repository, {
     eventId: OTHER_EVENT_ID,
     actorAdminUserId: ADMIN_ID,
@@ -237,6 +248,33 @@ test("staff cannot collect invitations for an event outside their assignment", a
 
   assert.deepEqual(result, { success: false, reason: "forbidden" });
   assert.equal(repository.collections.length, 0);
+});
+
+test("revoked role permission or Event assignment during authorization prevents invitation transaction", async () => {
+  for (const revoked of ["rolePermissionActive", "eventAssignmentActive"] as const) {
+    const repository = new MemoryInvitationRepository();
+    let releaseAuthorization!: () => void;
+    repository.authorizationCheck = () =>
+      new Promise((resolve) => {
+        releaseAuthorization = () =>
+          resolve(
+            repository.rolePermissionActive && repository.eventAssignmentActive,
+          );
+      });
+
+    const pending = collectInvitationByCode(repository, {
+      eventId: EVENT_ID,
+      actorAdminUserId: ADMIN_ID,
+      code: CODE,
+      now: NOW,
+    });
+    repository[revoked] = false;
+    releaseAuthorization();
+
+    assert.deepEqual(await pending, { success: false, reason: "forbidden" });
+    assert.equal(repository.transactionCalls, 0);
+    assert.equal(repository.collections.length, 0);
+  }
 });
 
 test("participant search cannot collect a registration from a different event", async () => {

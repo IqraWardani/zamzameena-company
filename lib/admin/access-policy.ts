@@ -1,7 +1,7 @@
 export type AdminPrincipal = {
   id: string;
   permissions: readonly string[];
-  eventIds: readonly string[];
+  eventIds?: readonly string[];
   roleCodes?: readonly string[];
 };
 
@@ -24,7 +24,7 @@ export function authorizeAdmin(
   ) {
     return { allowed: false, reason: "permission_denied" };
   }
-  if (eventId && !principal.eventIds.includes(eventId)) {
+  if (eventId && !principal.eventIds?.includes(eventId)) {
     return { allowed: false, reason: "event_scope_denied" };
   }
 

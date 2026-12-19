@@ -2,7 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/db";
+import { cmsPrisma as prisma } from "@/lib/db/cms";
 import { logAdminAudit } from "@/lib/admin/audit";
 import {
   adminSessionCookie,
@@ -87,7 +87,7 @@ export async function login(
   }
   const { reservations } = reservationResult;
 
-  let authenticatedEmail: string;
+  let authenticatedUser: { id: string; email: string };
   try {
     const { data, error } = await createSupabaseServerClient().auth.signInWithPassword({
       email,
@@ -112,7 +112,7 @@ export async function login(
       });
       return { error: GENERIC_LOGIN_ERROR };
     }
-    if (!data.user?.email) {
+    if (!data.user?.id || !data.user.email) {
       await finishLoginRateLimitReservation(
         rateLimitPolicies,
         reservations,
@@ -130,7 +130,10 @@ export async function login(
     ) {
       return { error: GENERIC_LOGIN_ERROR };
     }
-    authenticatedEmail = data.user.email.trim().toLowerCase();
+    authenticatedUser = {
+      id: data.user.id,
+      email: data.user.email.trim().toLowerCase(),
+    };
   } catch (error) {
     await finishLoginRateLimitReservation(
       rateLimitPolicies,
@@ -144,19 +147,38 @@ export async function login(
     return { error: "Sign-in is temporarily unavailable. Please try again later." };
   }
 
-  const adminUser = await prisma.adminUser.findUnique({
-    where: { email: authenticatedEmail },
+  let adminUser = await prisma.adminUser.findUnique({
+    where: { authUserId: authenticatedUser.id },
     select: {
       id: true,
+      email: true,
+      authUserId: true,
       status: true,
       userRoles: { select: { role: { select: { code: true } } } },
     },
   });
+  const needsAuthIdentityLink = !adminUser;
+  if (!adminUser) {
+    adminUser = await prisma.adminUser.findFirst({
+      where: {
+        email: authenticatedUser.email,
+        authUserId: null,
+      },
+      select: {
+        id: true,
+        email: true,
+        authUserId: true,
+        status: true,
+        userRoles: { select: { role: { select: { code: true } } } },
+      },
+    });
+  }
 
   if (
     !adminUser ||
     adminUser.status !== "active" ||
-    adminUser.userRoles.length === 0
+    adminUser.userRoles.length === 0 ||
+    adminUser.email.trim().toLowerCase() !== authenticatedUser.email
   ) {
     await logAdminAudit({
       action: "login_failed",
@@ -170,8 +192,15 @@ export async function login(
   const token = await createAdminSessionToken(adminUser.id);
   await prisma.$transaction(async (transaction) => {
     const updated = await transaction.adminUser.updateMany({
-      where: { id: adminUser.id, status: "active" },
-      data: { lastLoginAt: new Date() },
+      where: {
+        id: adminUser.id,
+        status: "active",
+        authUserId: needsAuthIdentityLink ? null : authenticatedUser.id,
+      },
+      data: {
+        lastLoginAt: new Date(),
+        ...(needsAuthIdentityLink ? { authUserId: authenticatedUser.id } : {}),
+      },
     });
     if (updated.count !== 1) {
       throw new Error("Admin account status changed during login.");
@@ -186,6 +215,17 @@ export async function login(
         metadata: {},
       },
     });
+    if (needsAuthIdentityLink) {
+      await transaction.auditLog.create({
+        data: {
+          actorAdminUserId: adminUser.id,
+          action: "supabase_auth_identity_linked",
+          entityType: "admin_user",
+          entityId: adminUser.id,
+          metadata: { provider: "supabase_auth" },
+        },
+      });
+    }
   });
 
   const cookieStore = await cookies();

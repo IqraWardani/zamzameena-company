@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createInvoicePdf } from "@/lib/invoices/pdf";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 export type InvoiceEmailDeliveryResult =
   | "sent"

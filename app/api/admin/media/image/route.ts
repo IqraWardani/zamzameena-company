@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { cmsPrisma as prisma } from "@/lib/db/cms";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { buildMediaImageHttpResponse } from "@/lib/media/image-response";
 import { isMediaUuid, MEDIA_PERMISSIONS } from "@/lib/media/validation";

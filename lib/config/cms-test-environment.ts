@@ -7,15 +7,17 @@ export const CMS_TEST_REQUIRED_ENV_KEYS = [
   "CMS_TEST_STACK_NAME",
   "NEXT_PUBLIC_CMS_TEST_MODE",
   "ADMIN_SESSION_SECRET",
-  "DATABASE_URL",
-  "SUPABASE_URL",
-  "SUPABASE_SECRET_KEY",
-  "SUPABASE_STORAGE_BUCKET",
+  "CMS_DATABASE_URL",
+  "EVENT_DATABASE_URL",
+  "CMS_SUPABASE_URL",
+  "CMS_SUPABASE_SECRET_KEY",
+  "CMS_SUPABASE_STORAGE_BUCKET",
   "NEXT_PUBLIC_SUPABASE_URL",
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",
 ] as const;
 
 export const CMS_TEST_DATABASE_FALLBACK_KEYS = [
+  "DATABASE_URL",
   "POSTGRES_URL",
   "POSTGRES_PRISMA_URL",
   "PRODUCTION_DATABASE_URL",
@@ -24,6 +26,21 @@ export const CMS_TEST_DATABASE_FALLBACK_KEYS = [
 export type CmsTestEnvironment = Readonly<
   Record<string, string | undefined>
 >;
+
+export function assertCmsTestPrismaCommandAllowed(
+  domain: "cms" | "event",
+  args: readonly string[],
+): void {
+  if (
+    domain === "event" &&
+    args.some(
+      (argument, index) =>
+        argument === "migrate" && args[index + 1] === "deploy",
+    )
+  ) {
+    throw new Error("Event migrate deploy is disabled in CMS-test mode.");
+  }
+}
 
 const LOCAL_STACK_PORT_MIN = 20_000;
 const LOCAL_STACK_PORT_MAX = 32_767;
@@ -109,19 +126,25 @@ export function assertCmsTestEnvironment(
     );
   }
 
-  if (env.SUPABASE_STORAGE_BUCKET !== CMS_TEST_STORAGE_BUCKET) {
-    throw new Error("SUPABASE_STORAGE_BUCKET does not match the Company test bucket.");
+  if (env.CMS_SUPABASE_STORAGE_BUCKET !== CMS_TEST_STORAGE_BUCKET) {
+    throw new Error("CMS_SUPABASE_STORAGE_BUCKET does not match the Company test bucket.");
   }
 
-  const databaseUrl = localEndpoint(
-    requiredValue("DATABASE_URL"),
-    "DATABASE_URL",
+  const cmsDatabaseUrl = localEndpoint(
+    requiredValue("CMS_DATABASE_URL"),
+    "CMS_DATABASE_URL",
     ["postgres:", "postgresql:"],
     true,
   );
-  const supabaseUrl = localEndpoint(
-    requiredValue("SUPABASE_URL"),
-    "SUPABASE_URL",
+  const eventDatabaseUrl = localEndpoint(
+    requiredValue("EVENT_DATABASE_URL"),
+    "EVENT_DATABASE_URL",
+    ["postgres:", "postgresql:"],
+    true,
+  );
+  const cmsStorageUrl = localEndpoint(
+    requiredValue("CMS_SUPABASE_URL"),
+    "CMS_SUPABASE_URL",
     ["http:"],
     false,
   );
@@ -132,15 +155,22 @@ export function assertCmsTestEnvironment(
     false,
   );
 
-  if (supabaseUrl.origin !== publicSupabaseUrl.origin) {
+  if (cmsStorageUrl.origin !== publicSupabaseUrl.origin) {
     throw new Error(
-      "SUPABASE_URL and NEXT_PUBLIC_SUPABASE_URL must target the same local stack.",
+      "CMS_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_URL must target the same local stack.",
     );
   }
-  if (databaseUrl.port === supabaseUrl.port) {
+  if (cmsDatabaseUrl.port === cmsStorageUrl.port) {
     throw new Error("Database and Supabase API must use separate stack ports.");
   }
-  if (env.SUPABASE_SECRET_KEY === env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+  if (
+    cmsDatabaseUrl.hostname === eventDatabaseUrl.hostname &&
+    decodeURIComponent(cmsDatabaseUrl.pathname.slice(1)) ===
+      decodeURIComponent(eventDatabaseUrl.pathname.slice(1))
+  ) {
+    throw new Error("CMS_DATABASE_URL and EVENT_DATABASE_URL must target separate local databases.");
+  }
+  if (env.CMS_SUPABASE_SECRET_KEY === env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
     throw new Error("Supabase server and public keys must be distinct.");
   }
 }

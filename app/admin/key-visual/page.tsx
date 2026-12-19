@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 export default async function AdminKeyVisualEventsPage() {
   const { session, decision } = await requireAdminPermission(

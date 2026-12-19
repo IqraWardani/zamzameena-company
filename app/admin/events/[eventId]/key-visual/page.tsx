@@ -4,7 +4,7 @@ import { KeyVisualManagement } from "@/components/admin/key-visual-management";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 type EventKeyVisualPageProps = {
   params: Promise<{ eventId: string }>;
