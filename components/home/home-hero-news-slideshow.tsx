@@ -34,9 +34,7 @@ function parseArticles(value: unknown): NewsHeroArticle[] {
       throw new Error("The latest news response contains an invalid article.");
     }
 
-    const publishedAt = item.publishedAt
-      ? new Date(item.publishedAt)
-      : null;
+    const publishedAt = item.publishedAt ? new Date(item.publishedAt) : null;
     if (publishedAt && Number.isNaN(publishedAt.getTime())) {
       throw new Error("The latest news response contains an invalid date.");
     }
@@ -55,9 +53,7 @@ function parseArticles(value: unknown): NewsHeroArticle[] {
   });
 }
 
-export function HomeHeroNewsSlideshow({
-  children,
-}: HomeHeroNewsSlideshowProps) {
+export function HomeHeroNewsSlideshow({ children }: HomeHeroNewsSlideshowProps) {
   const [articles, setArticles] = useState<NewsHeroArticle[] | null>(null);
 
   useEffect(() => {
@@ -86,15 +82,7 @@ export function HomeHeroNewsSlideshow({
 
   return (
     <div className={styles.carousel}>
-      <LatestNewsHeroSlideshow
-        articles={articles ?? []}
-        autoplayIntervalMs={5_000}
-        crossfade
-        introLabel="Zamzameena Ainsa Synergy"
-        introSlide={children}
-        pauseWhenHidden
-        showAllArticles
-      />
+      <LatestNewsHeroSlideshow articles={articles ?? []} autoplayIntervalMs={3_000} crossfade introLabel="Zamzameena Ainsa Synergy" introSlide={children} pauseWhenHidden showAllArticles />
     </div>
   );
 }
