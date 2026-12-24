@@ -11,11 +11,19 @@ database's recorded migration IDs remain available. New CMS migrations live unde
 tables and their migration records remain in the Event database as an archive and
 are not part of Event runtime queries.
 
-The Event database split migration must first be tested against a disposable clone
-with representative schema, data, and `_prisma_migrations` metadata. Do not run
-`prisma migrate deploy` against production until that test and the written cutover
-approval are complete. Never use reset, truncate, or seed commands against a
-production database.
+CMS-Test provisions a separate local `event_test` database beside the existing
+local CMS database and deploys this entire unchanged history to it, including
+legacy CMS migrations 0013 and 0014. Those migrations leave unused CMS media
+objects in the Event database; the runtime Event client does not query them. The
+verified CMS-Test runner permits this local deployment only after it confirms the
+saved stack identity and exact local database target. It never uses the production
+Event URL. Never reset, drop, truncate, or recreate an existing database or
+volume.
+
+The Event database split migration must still be tested against a disposable clone
+with representative schema, data, and `_prisma_migrations` metadata before
+production deployment. Do not run `prisma migrate deploy` against production
+until that test and the written cutover approval are complete.
 
 Before applying `20261116_0003_standardize_invoice_numbers`, create and verify a full
 database backup. The migration preserves every previous invoice number in

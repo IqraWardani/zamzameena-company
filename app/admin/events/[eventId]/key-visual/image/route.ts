@@ -3,6 +3,7 @@ import { requireAdminPermission } from "@/lib/admin/authorization";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { MAX_KEY_VISUAL_BYTES } from "@/lib/key-visual/validation";
 import { eventPrisma as prisma } from "@/lib/db/event";
+import { getAdminEventAssignmentFilter } from "@/lib/admin/event-scope";
 import { readEventKeyVisualObject } from "@/lib/key-visual/storage";
 
 export const runtime = "nodejs";
@@ -29,7 +30,7 @@ export async function GET(
   const visual = await prisma.eventKeyVisual.findFirst({
     where: {
       eventId,
-      event: { eventAssignments: { some: { adminUserId: session.id } } },
+      event: getAdminEventAssignmentFilter(session),
       isActive: true,
       deletedAt: null,
     },

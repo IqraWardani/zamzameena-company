@@ -17,21 +17,27 @@ function getSessionKey(): Uint8Array {
   return new TextEncoder().encode(secret);
 }
 
-export async function createAdminSessionToken(adminUserId: string): Promise<string> {
-  return new SignJWT({})
+export async function createAdminSessionToken(
+  adminUserId: string,
+  sessionRevision: string | null = null,
+): Promise<string> {
+  const token = new SignJWT(
+    sessionRevision === null ? {} : { sessionRevision },
+  )
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(adminUserId)
     .setIssuer(SESSION_ISSUER)
     .setAudience(SESSION_AUDIENCE)
     .setJti(randomUUID())
     .setIssuedAt()
-    .setExpirationTime(`${SESSION_DURATION_SECONDS}s`)
-    .sign(getSessionKey());
+    .setExpirationTime(`${SESSION_DURATION_SECONDS}s`);
+
+  return token.sign(getSessionKey());
 }
 
 export async function readAdminSessionToken(
   token: string,
-): Promise<{ adminUserId: string } | null> {
+): Promise<{ adminUserId: string; sessionRevision: string | null } | null> {
   try {
     const key = getSessionKey();
     const { payload } = await jwtVerify(token, key, {
@@ -44,12 +50,21 @@ export async function readAdminSessionToken(
       typeof payload.sub !== "string" ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
         payload.sub,
-      )
+      ) ||
+      (payload.sessionRevision !== undefined &&
+        (typeof payload.sessionRevision !== "string" ||
+          !/^\d+$/.test(payload.sessionRevision)))
     ) {
       return null;
     }
 
-    return { adminUserId: payload.sub };
+    return {
+      adminUserId: payload.sub,
+      sessionRevision:
+        typeof payload.sessionRevision === "string"
+          ? payload.sessionRevision
+          : null,
+    };
   } catch {
     return null;
   }

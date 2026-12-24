@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { logout } from "@/app/admin/actions";
+import { AdminDashboardSwitch } from "@/components/admin/admin-dashboard-switch";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import {
   getAdminEventIds,
   requireAdminPermission,
 } from "@/lib/admin/authorization";
-import { getAvailableAdminDashboardChoices } from "@/lib/admin/dashboard-choices";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { eventPrisma as prisma } from "@/lib/db/event";
 
@@ -36,8 +36,6 @@ export default async function AdminDashboard() {
   if (!decision.allowed) redirect("/admin/access-denied");
 
   const canReadEvents = session.permissions.includes(EVENT_PERMISSIONS.read);
-  const cmsDashboard = getAvailableAdminDashboardChoices(session.permissions)
-    .find((choice) => choice.kind === "cms");
   const canReviewPayments = session.permissions.includes(
     EVENT_PERMISSIONS.reviewPayments,
   );
@@ -118,12 +116,8 @@ export default async function AdminDashboard() {
             </Link>
           )}
           <div className="zas-admin-dashboard-action-group">
-            {cmsDashboard && (
-              <Link className="zas-admin-dashboard-switch" href={cmsDashboard.href}>
-                Pindah Dashboard
-              </Link>
-            )}
-            <form action={logout}>
+            <AdminDashboardSwitch />
+            <form action={logout} data-admin-logout="">
               <button className="zas-admin-logout" type="submit">Keluar</button>
             </form>
           </div>

@@ -1,3 +1,5 @@
+import { isSuperAdminRole } from "@/lib/admin/role-catalog";
+
 export type AdminPrincipal = {
   id: string;
   permissions: readonly string[];
@@ -15,6 +17,7 @@ export function authorizeAdmin(
   eventId?: string,
 ): AuthorizationDecision {
   if (!principal) return { allowed: false, reason: "unauthenticated" };
+  if (isSuperAdminRole(principal.roleCodes)) return { allowed: true };
   if (!principal.permissions.includes(permissionCode)) {
     return { allowed: false, reason: "permission_denied" };
   }

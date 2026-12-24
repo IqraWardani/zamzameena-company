@@ -48,9 +48,11 @@ model AdminUser {
   passwordHash               String?             @map("password_hash")
   status                     AdminAccountStatus  @default(active)
   lastLoginAt                DateTime?           @map("last_login_at") @db.Timestamptz(6)
+  lastActiveAt               DateTime?           @map("last_active_at") @db.Timestamptz(6)
   createdAt                  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                  DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   userRoles                  AdminUserRole[]
+  presenceSessions           AdminPresenceSession[]
   assignedUserRoles          AdminUserRole[]     @relation("AssignedBy")
   assignedContactSubmissions ContactSubmission[] @relation("ContactAssignedTo")
   auditLogs                  AuditLog[]          @relation("AuditActor")
@@ -59,6 +61,20 @@ model AdminUser {
   uploadedMediaGalleryImages MediaGalleryImage[] @relation("MediaGalleryUploader")
 
   @@map("admin_users")
+}
+
+model AdminPresenceSession {
+  adminUserId     String    @map("admin_user_id") @db.Uuid
+  sessionHash     String    @map("session_hash") @db.VarChar(64)
+  lastHeartbeatAt DateTime  @map("last_heartbeat_at") @db.Timestamptz(6)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  adminUser       AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@id([adminUserId, sessionHash])
+  @@index([expiresAt], map: "admin_presence_sessions_expires_at_idx")
+  @@index([adminUserId, expiresAt], map: "admin_presence_sessions_admin_expires_idx")
+  @@map("admin_presence_sessions")
 }
 
 model Role {

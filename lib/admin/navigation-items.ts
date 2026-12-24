@@ -7,6 +7,31 @@ export type AdminNavigationItem = {
   label: string;
 };
 
+export function getAdminDashboardBackLinkHref(
+  pathname: string,
+  cmsTestMode: boolean,
+): string | null {
+  if (
+    pathname === "/admin" ||
+    pathname === "/admin/login" ||
+    pathname === "/admin/portal"
+  ) {
+    return null;
+  }
+
+  const isAdminManagementRoute =
+    pathname === "/admin/users" || pathname.startsWith("/admin/users/");
+  if (isAdminManagementRoute) return null;
+
+  const isMediaRoute =
+    pathname === "/admin/media" || pathname.startsWith("/admin/media/");
+  if (cmsTestMode && isMediaRoute) {
+    return pathname === "/admin/media" ? null : "/admin/media";
+  }
+
+  return "/admin";
+}
+
 export function getAdminNavigationItems(
   session: AdminSession,
   hasEventAssignments: boolean,

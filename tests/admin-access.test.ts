@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { authorizeAdmin } from "../lib/admin/access-policy";
+import { isAdminSessionRevisionCurrent } from "../lib/admin/session-revocation-policy";
 
 test("unauthenticated requests are denied", () => {
   assert.deepEqual(authorizeAdmin(null, "admin.dashboard.view"), {
@@ -22,6 +23,24 @@ test("an administrator with the required permission is allowed", () => {
     authorizeAdmin(
       { id: "admin-1", permissions: ["admin.dashboard.view"], eventIds: [] },
       "admin.dashboard.view",
+    ),
+    { allowed: true },
+  );
+});
+
+test("password reset revocation invalidates older admin sessions", () => {
+  assert.equal(isAdminSessionRevisionCurrent(null, null), true);
+  assert.equal(isAdminSessionRevisionCurrent(null, "12"), false);
+  assert.equal(isAdminSessionRevisionCurrent("11", "12"), false);
+  assert.equal(isAdminSessionRevisionCurrent("12", "12"), true);
+});
+
+test("Super Admin bypasses permissions and event assignments", () => {
+  assert.deepEqual(
+    authorizeAdmin(
+      { id: "super-admin", permissions: [], roleCodes: ["super_admin"] },
+      "payments.review",
+      "unassigned-event",
     ),
     { allowed: true },
   );

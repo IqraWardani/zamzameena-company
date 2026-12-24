@@ -5,6 +5,7 @@ import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard"
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { eventPrisma as prisma } from "@/lib/db/event";
+import { getAdminEventAssignmentFilter } from "@/lib/admin/event-scope";
 
 type EventKeyVisualPageProps = {
   params: Promise<{ eventId: string }>;
@@ -23,7 +24,7 @@ export default async function EventKeyVisualPage({ params }: EventKeyVisualPageP
   const event = await prisma.event.findFirst({
     where: {
       id: eventId,
-      eventAssignments: { some: { adminUserId: session.id } },
+      ...getAdminEventAssignmentFilter(session),
     },
     select: { id: true, name: true, slug: true },
   });

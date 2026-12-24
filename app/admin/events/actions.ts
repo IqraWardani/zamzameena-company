@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { eventPrisma as prisma } from "@/lib/db/event";
+import { getAdminEventAssignmentFilter } from "@/lib/admin/event-scope";
 import { cmsPrisma } from "@/lib/db/cms";
 import {
   createEventKeyVisualObjectKey,
@@ -323,7 +324,7 @@ export async function updateEvent(
       const current = await transaction.event.findFirst({
         where: {
           id: eventId,
-          eventAssignments: { some: { adminUserId: session.id } },
+          ...getAdminEventAssignmentFilter(session),
         },
         select: { status: true, eventCode: true },
       });
@@ -489,7 +490,7 @@ export async function transitionEventStatus(
     const current = await transaction.event.findFirst({
       where: {
         id: eventId,
-        eventAssignments: { some: { adminUserId: session.id } },
+        ...getAdminEventAssignmentFilter(session),
       },
       select: {
         status: true,
@@ -603,7 +604,7 @@ export async function assignEventStaff(
       const event = await transaction.event.findFirst({
         where: {
           id: eventId,
-          eventAssignments: { some: { adminUserId: session.id } },
+          ...getAdminEventAssignmentFilter(session),
         },
         select: { id: true },
       });
@@ -674,7 +675,7 @@ export async function removeEventStaff(
     const event = await transaction.event.findFirst({
       where: {
         id: eventId,
-        eventAssignments: { some: { adminUserId: session.id } },
+        ...getAdminEventAssignmentFilter(session),
       },
       select: { id: true },
     });
@@ -731,7 +732,7 @@ export async function createTicketType(
     const event = await transaction.event.findFirst({
       where: {
         id: eventId,
-        eventAssignments: { some: { adminUserId: session.id } },
+        ...getAdminEventAssignmentFilter(session),
         status: { in: ["draft", "published"] },
       },
       select: { id: true },
@@ -803,7 +804,7 @@ export async function updateTicketType(
     const event = await transaction.event.findFirst({
       where: {
         id: eventId,
-        eventAssignments: { some: { adminUserId: session.id } },
+        ...getAdminEventAssignmentFilter(session),
         status: { in: ["draft", "published"] },
       },
       select: { id: true },

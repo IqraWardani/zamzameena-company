@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { eventPrisma as prisma } from "@/lib/db/event";
+import { getAdminEventAssignmentFilter } from "@/lib/admin/event-scope";
 import {
   createEventKeyVisualObjectKey,
   deleteEventKeyVisualObject,
@@ -39,7 +40,7 @@ async function authorizeEventKeyVisual(eventId: string) {
   const event = await prisma.event.findFirst({
     where: {
       id: eventId,
-      eventAssignments: { some: { adminUserId: session.id } },
+      ...getAdminEventAssignmentFilter(session),
     },
     select: { id: true, slug: true },
   });

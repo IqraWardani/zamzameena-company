@@ -44,7 +44,7 @@ function withDatabaseEnvironment<T>(
   }
 }
 
-test("requires both database URLs before either domain client is initialized", () => {
+test("full database environment validation requires both database URLs", () => {
   assert.throws(
     () =>
       assertDatabaseEnvironment({
@@ -81,6 +81,23 @@ test("preserves the CMS direct connection URL", () => {
   const result = withDatabaseEnvironment(cmsUrl, eventUrl, getCmsDatabaseUrl);
 
   assert.equal(result, cmsUrl);
+});
+
+test("CMS database access does not require an Event database URL", () => {
+  const cmsUrl =
+    "postgresql://cms:fixture@db.cmsref.supabase.co:5432/postgres";
+  const result = withDatabaseEnvironment(cmsUrl, "", getCmsDatabaseUrl);
+  assert.equal(result, cmsUrl);
+});
+
+test("Event database access still requires a distinct Event database URL", () => {
+  const cmsUrl =
+    "postgresql://cms:fixture@db.cmsref.supabase.co:5432/postgres";
+  withDatabaseEnvironment(cmsUrl, "", () => {
+    assert.throws(getEventDatabaseUrl, /EVENT_DATABASE_URL/);
+    process.env.EVENT_DATABASE_URL = cmsUrl;
+    assert.throws(getEventDatabaseUrl, /separate database targets/);
+  });
 });
 
 test("keeps the existing Event pooler URL normalization", () => {
@@ -150,8 +167,8 @@ test("accepts different Supabase projects behind the same pooler hostname", () =
 test("accepts different databases on one local PostgreSQL server", () => {
   assert.doesNotThrow(() =>
     assertDistinctDatabaseTargets(
-      "postgresql://local:local@127.0.0.1:24101/cms_test",
-      "postgresql://local:local@127.0.0.1:24102/event_test",
+      "postgresql://local:local@127.0.0.1:24101/postgres",
+      "postgresql://local:local@127.0.0.1:24101/event_test",
     ),
   );
 });

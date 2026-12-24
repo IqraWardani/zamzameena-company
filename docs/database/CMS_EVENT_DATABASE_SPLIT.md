@@ -32,6 +32,16 @@ business invariants and audit rows remain transactionally enforced in Event.
 CMS role assignment/removal rechecks the actor's current permission in a
 Serializable CMS transaction.
 
+The Event Prisma client is created lazily on the first Event database access.
+CMS-Test requires both `CMS_DATABASE_URL` and `EVENT_DATABASE_URL`: its Event
+target must be the `event_test` database on the same verified local PostgreSQL
+instance as CMS. CMS login and Event operations use their respective explicit
+URLs; the Event client never falls back to `CMS_DATABASE_URL`, a production
+Event URL, or another database target.
+The Super Admin can switch among Event, CMS, and Admin Management in CMS-Test
+and Production. CMS media subpages return to the CMS dashboard; the CMS-Test
+database guard ensures Event actions still target only `event_test`.
+
 ## Table ownership
 
 | Database | Runtime-owned tables |
@@ -77,14 +87,23 @@ partial media indexes that Prisma schema syntax does not represent. Keep these
 custom SQL invariants when changing CMS migrations. The legacy Event migration
 directory remains `prisma/migrations` and is still used by the Event Prisma config
 so historical migration IDs line up with the current Event database. Do not
-rewrite or replay its old combined CMS/Event migrations.
+rewrite its old combined CMS/Event migrations or replay them against a populated
+database.
+
+For local CMS-Test only, the verified stack runner may apply this complete,
+unchanged Event migration history to a newly created `event_test` database.
+Migrations 0013 and 0014 remain in that history even though they alter legacy
+CMS media tables; those objects are not queried by the Event runtime. This local
+initialization is not a rehearsal of the production split migration against a
+populated database and does not authorize production deployment.
 
 `20270116_0015_event_database_split` drops only Event-runtime foreign keys to the
 legacy admin table, leaves actor UUID columns and all business rows unchanged, and
-creates `event_audit_logs`. Before applying it, compare schema, data, constraints,
-and `_prisma_migrations` history on a disposable clone that represents the actual
-Event database. That clone test has not been performed; `prisma migrate deploy` is
-not approved by this implementation.
+creates `event_audit_logs`. Before applying it to a populated or Production Event
+database, compare schema, data, constraints, and `_prisma_migrations` history on
+a disposable clone that represents the actual Event database. That clone test
+has not been performed; Production deployment is not approved by this
+implementation.
 
 #### Event migration rehearsal gates
 
@@ -97,11 +116,14 @@ entries, or schema drift in the running Event database. A database owner must
 provide an isolated clone that includes representative data and the original
 `_prisma_migrations` table. Do not substitute staging or production.
 
-**Rehearsal remains operationally disabled until protected infrastructure is
-provisioned.** Local Docker rehearsal is unsupported; local-target options are
-rejected. Loopback and port numbers cannot prove that a connection terminates
-at a disposable PostgreSQL container, because SSH tunnels and port-forwarding
-can make production appear local.
+**Production clone rehearsal remains operationally disabled until protected
+infrastructure is provisioned.** Local Docker is not accepted as a rehearsal of
+a populated production Event database. The separate CMS-Test initialization
+path is restricted to the verified local stack's `event_test` database and does
+not substitute for the protected clone rehearsal. Loopback and port numbers
+alone cannot prove that a connection terminates at a disposable PostgreSQL
+container, because SSH tunnels and port-forwarding can make production appear
+local.
 
 Remote Supabase clone verification is implemented in
 `lib/config/trusted-clone-verifier.ts`. Before Prisma is invoked, it requires a
@@ -120,18 +142,21 @@ invoke the trusted verifier before the Prisma runner. Registry/API errors,
 unknown or ambiguous targets, production/staging targets, identity mismatches,
 and inactive/expired clones stop before Prisma. These checks are fixture-tested;
 they have not been tested against a real clone or provider account.
-The `prisma:cms-test` wrapper also rejects `event migrate deploy`: its verified
-stack endpoint covers CMS only and cannot independently prove the identity of
-`EVENT_DATABASE_URL`. Do not use the test wrapper or a loopback tunnel as an
-Event migration rehearsal path.
+The `prisma:cms-test` wrapper allows `event migrate deploy` only after verifying
+the saved CMS-Test Docker stack and validating that both database URLs target
+the same local PostgreSQL endpoint while Event names `event_test`. It rejects
+remote Event URLs and clears inherited database fallbacks before starting the
+application or Prisma. Explicit CMS-Test values take precedence; no production
+Event URL is used as a fallback. This initialization path is not a production
+migration rehearsal.
 The official `prisma:migrate:cms:deploy` and
 `prisma:migrate:event:deploy` command wiring remains domain-specific. Both Prisma
 configurations require both explicit database URLs and reject targets that
 resolve to the same database before Prisma runs. The Event configuration also
 rejects `migrate deploy` in CMS-test mode, including direct Prisma CLI use outside
-the wrapper. These are production deployment commands, not rehearsal commands;
-they do not independently establish clone identity and must not be used to bypass
-the rehearsal gates.
+the wrapper unless the verified local CMS-Test stack marker is present. The
+domain-specific deploy commands do not independently establish a protected
+production clone identity and must not be used to bypass the rehearsal gates.
 
 Before enabling the first rehearsal:
 
@@ -231,10 +256,14 @@ user, database-row, or Storage-object transfer.
 - `/api/health/ready` reports both domains and verifies that the observed database
   identities are distinct. Do not use this combined endpoint to mark public Event
   pages unhealthy when CMS alone is unavailable.
-- Each Prisma client now requires both `CMS_DATABASE_URL` and `EVENT_DATABASE_URL`
-  to be present and rejects targets it can identify as the same database. URL
-  parsing is only an early configuration guard; `/api/health/ready` must also
-  confirm the actual database identities at runtime.
+- The CMS Prisma client requires `CMS_DATABASE_URL`; the Event Prisma client
+  requires both `CMS_DATABASE_URL` and `EVENT_DATABASE_URL` to verify that the
+  targets are distinct. Full Production configuration validation requires both
+  URLs. CMS-Test validation requires both URLs and ensures Event targets the
+  separate local `event_test` database on the verified CMS-Test PostgreSQL
+  instance. URL parsing is only an early configuration guard;
+  `/api/health/ready` must also confirm the actual database identities at
+  runtime.
 - CMS admin requests fail closed on CMS or required Event authorization failures.
   Public Event routes depend on Event SPS, not CMS health.
 - Docker build generates both Prisma clients with local dummy URLs. Prerender/build

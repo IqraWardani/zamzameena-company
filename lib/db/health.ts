@@ -1,11 +1,8 @@
 import { Prisma as CmsPrisma } from "@/generated/cms";
-import { assertDistinctDatabaseServerIdentities } from "@/lib/config/database";
-
-type DatabaseServerIdentity = {
-  database: string;
-  address: string | null;
-  port: number;
-};
+import {
+  assertDistinctDatabaseServerIdentities,
+  type DatabaseServerIdentity,
+} from "@/lib/config/database";
 
 type DatabaseProbe =
   | { healthy: true; identity: DatabaseServerIdentity }
@@ -30,8 +27,8 @@ async function probeCmsDatabase(): Promise<DatabaseProbe> {
 
 async function probeEventDatabase(): Promise<DatabaseProbe> {
   try {
-    const { eventPrisma } = await import("@/lib/db/event");
-    const [identity] = await eventPrisma.$queryRaw<DatabaseServerIdentity[]>(
+    const { getEventPrisma } = await import("@/lib/db/event");
+    const [identity] = await getEventPrisma().$queryRaw<DatabaseServerIdentity[]>(
       CmsPrisma.sql`
         SELECT
           current_database() AS database,

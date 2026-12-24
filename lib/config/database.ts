@@ -1,4 +1,7 @@
-import { assertCmsTestEnvironment } from "./cms-test-environment";
+import {
+  assertCmsTestEnvironment,
+  assertCmsTestEventEnvironment,
+} from "./cms-test-environment";
 
 type DatabaseTarget = {
   hostname: string;
@@ -28,18 +31,23 @@ function requiredDatabaseUrl(
     : value;
 }
 
-function resolveDatabaseUrls(env: DatabaseEnvironment): {
-  cms: string;
-  event: string;
-} {
+function getCmsDatabaseUrlFromEnvironment(env: DatabaseEnvironment): string {
   if (env.CMS_TEST_MODE !== undefined) {
     assertCmsTestEnvironment(env);
+  }
+
+  return requiredDatabaseUrl(env, "CMS_DATABASE_URL");
+}
+
+function getEventDatabaseUrlFromEnvironment(env: DatabaseEnvironment): string {
+  if (env.CMS_TEST_MODE !== undefined) {
+    assertCmsTestEventEnvironment(env);
   }
 
   const cms = requiredDatabaseUrl(env, "CMS_DATABASE_URL");
   const event = requiredDatabaseUrl(env, "EVENT_DATABASE_URL");
   assertDistinctDatabaseTargets(cms, event);
-  return { cms, event };
+  return event;
 }
 
 function normalizeEventDatabaseUrl(value: string): string {
@@ -140,15 +148,17 @@ export function assertDistinctDatabaseServerIdentities(
 }
 
 export function getCmsDatabaseUrl(): string {
-  return resolveDatabaseUrls(process.env).cms;
+  return getCmsDatabaseUrlFromEnvironment(process.env);
 }
 
 export function getEventDatabaseUrl(): string {
-  return resolveDatabaseUrls(process.env).event;
+  return getEventDatabaseUrlFromEnvironment(process.env);
 }
 
 export function assertDatabaseEnvironment(
   env: DatabaseEnvironment = process.env,
 ): void {
-  resolveDatabaseUrls(env);
+  const cms = getCmsDatabaseUrlFromEnvironment(env);
+  const event = requiredDatabaseUrl(env, "EVENT_DATABASE_URL");
+  assertDistinctDatabaseTargets(cms, event);
 }

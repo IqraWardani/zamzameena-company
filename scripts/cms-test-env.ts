@@ -5,11 +5,14 @@ import { promisify } from "node:util";
 import { parse } from "dotenv";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  assertCmsTestStackStatusIdentity,
   assertCmsTestEnvironment,
   CMS_TEST_DATABASE_FALLBACK_KEYS,
   CMS_TEST_ENV_FILE,
-  CMS_TEST_STACK_NAME,
   CMS_TEST_REQUIRED_ENV_KEYS,
+  CMS_TEST_STACK_ID,
+  CMS_TEST_STACK_VERIFIED_ENV,
+  selectCmsTestStackId,
 } from "../lib/config/cms-test-environment";
 
 const execFileAsync = promisify(execFile);
@@ -19,6 +22,7 @@ const prismaArgs = process.argv.slice(3);
 const COMMAND_TIMEOUT_MS = 180_000;
 const STACK_WAIT_TIMEOUT_MS = 120_000;
 const API_WAIT_TIMEOUT_MS = 120_000;
+const AUTH_WAIT_TIMEOUT_MS = 120_000;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -210,15 +214,7 @@ function parseStackStatus(output: string): StackStatus {
 }
 
 function assertStackIdentity(status: StackStatus): void {
-  if (
-    status.identity.name !== CMS_TEST_STACK_NAME ||
-    status.identity.projectRoot !== projectRoot
-  ) {
-    throw new Error("Supabase status does not identify this repository's CMS-test stack.");
-  }
-  if (status.runtime !== "docker") {
-    throw new Error("CMS-test is not using the Docker runtime; no runtime changes were made.");
-  }
+  assertCmsTestStackStatusIdentity(status, projectRoot);
 }
 
 function databaseIsHealthy(status: StackStatus): boolean {
@@ -252,7 +248,7 @@ function getConnectionEnvironment(status: StackStatus): {
     "stack status",
   );
   const dbEndpoint = status.endpoints["database.sql"];
-  const apiEndpoint = status.endpoints["rest.http"];
+  const apiEndpoint = status.endpoints["auth.http"];
 
   let database: URL;
   let api: URL;
@@ -271,18 +267,26 @@ function getConnectionEnvironment(status: StackStatus): {
     database.hostname !== dbEndpoint.address ||
     api.hostname !== apiEndpoint.address
   ) {
-    throw new Error("CMS-test endpoint URLs do not match the named stack's port mapping.");
+    throw new Error("CMS-test endpoint URLs do not match the verified stack.");
+  }
+  const restEndpoint = status.endpoints["rest.http"];
+  if (
+    !restEndpoint ||
+    api.hostname !== restEndpoint.address ||
+    api.port !== String(restEndpoint.port)
+  ) {
+    throw new Error("CMS-test REST endpoint does not match the verified API target.");
   }
 
   return { databaseUrl, apiUrl, anonKey, secretKey };
 }
 
-async function readStackStatus(): Promise<StackStatus> {
+async function readStackStatus(stackId: string): Promise<StackStatus> {
   const output = await runCaptured("supabase", [
     "stack",
     "status",
     "--stack",
-    CMS_TEST_STACK_NAME,
+    stackId,
     "--workdir",
     projectRoot,
     "--output-format",
@@ -293,7 +297,7 @@ async function readStackStatus(): Promise<StackStatus> {
   return status;
 }
 
-async function assertSavedDockerStackExists(): Promise<void> {
+async function assertSavedDockerStackExists(): Promise<string> {
   const output = await runCaptured("supabase", [
     "stack",
     "list",
@@ -304,21 +308,7 @@ async function assertSavedDockerStackExists(): Promise<void> {
   ]);
   const parsed = parseJson(output, "stack list");
   const stacks = Array.isArray(parsed.stacks) ? parsed.stacks : [];
-  const savedStack = stacks.find(
-    (stack) =>
-      isRecord(stack) &&
-      stack.name === CMS_TEST_STACK_NAME &&
-      stack.project_root === projectRoot,
-  );
-
-  if (!isRecord(savedStack)) {
-    throw new Error(
-      "The saved CMS-test stack was not found. Refusing to create a new database automatically.",
-    );
-  }
-  if (savedStack.runtime !== "docker") {
-    throw new Error("The saved CMS-test stack is not using Docker; no changes were made.");
-  }
+  return selectCmsTestStackId(stacks, projectRoot);
 }
 
 async function assertDockerAvailable(): Promise<void> {
@@ -336,7 +326,7 @@ async function assertDockerAvailable(): Promise<void> {
   }
 }
 
-async function startCmsTestStack(): Promise<void> {
+async function startCmsTestStack(stackId: string): Promise<void> {
   try {
     await runQuietly(
       "supabase",
@@ -344,7 +334,7 @@ async function startCmsTestStack(): Promise<void> {
         "stack",
         "start",
         "--stack",
-        CMS_TEST_STACK_NAME,
+        stackId,
         "--runtime",
         "docker",
         "--workdir",
@@ -359,10 +349,10 @@ async function startCmsTestStack(): Promise<void> {
   }
 }
 
-async function waitForHealthyDatabase(): Promise<StackStatus> {
+async function waitForHealthyDatabase(stackId: string): Promise<StackStatus> {
   const deadline = Date.now() + STACK_WAIT_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    const status = await readStackStatus();
+    const status = await readStackStatus(stackId);
     if (databaseIsHealthy(status)) {
       getConnectionEnvironment(status);
       return status;
@@ -396,24 +386,49 @@ async function waitForApi(status: StackStatus): Promise<boolean> {
   return false;
 }
 
+async function waitForAuth(status: StackStatus): Promise<boolean> {
+  const { apiUrl } = getConnectionEnvironment(status);
+  const endpoint = new URL("/auth/v1/health", apiUrl);
+  const deadline = Date.now() + AUTH_WAIT_TIMEOUT_MS;
+
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(endpoint, {
+        signal: AbortSignal.timeout(3_000),
+      });
+      await response.body?.cancel();
+      if (response.status === 200) return true;
+    } catch {
+      // Supabase Auth may need time to wake from its lazy state.
+    }
+    await delay(1_000);
+  }
+  return false;
+}
+
 async function ensureCmsTestStack(): Promise<StackStatus> {
   await assertDockerAvailable();
-  await assertSavedDockerStackExists();
+  const stackId = await assertSavedDockerStackExists();
 
-  let status = await readStackStatus();
+  let status = await readStackStatus(stackId);
+  getConnectionEnvironment(status);
   if (!databaseIsHealthy(status)) {
-    await startCmsTestStack();
-    status = await waitForHealthyDatabase();
+    await startCmsTestStack(stackId);
+    status = await waitForHealthyDatabase(stackId);
   } else {
     getConnectionEnvironment(status);
   }
 
   if (!(await waitForApi(status))) {
-    await startCmsTestStack();
-    status = await waitForHealthyDatabase();
+    await startCmsTestStack(stackId);
+    status = await waitForHealthyDatabase(stackId);
     if (!(await waitForApi(status))) {
       throw new Error("The CMS-test Supabase API did not become ready.");
     }
+  }
+
+  if (!(await waitForAuth(status))) {
+    throw new Error("The verified CMS-test Supabase Auth endpoint did not become healthy.");
   }
 
   return status;
@@ -460,6 +475,7 @@ function loadCmsTestEnvironment(): void {
   const inheritedKeys = [
     ...CMS_TEST_REQUIRED_ENV_KEYS,
     ...CMS_TEST_DATABASE_FALLBACK_KEYS,
+    CMS_TEST_STACK_VERIFIED_ENV,
   ].filter((key) => process.env[key]?.trim());
   if (inheritedKeys.length > 0) {
     throw new Error(
@@ -489,6 +505,7 @@ function applyStackEnvironment(status: StackStatus): void {
   process.env.CMS_SUPABASE_SECRET_KEY = connection.secretKey;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = connection.anonKey;
   assertCmsTestEnvironment(process.env);
+  process.env[CMS_TEST_STACK_VERIFIED_ENV] = CMS_TEST_STACK_ID;
 }
 
 function isAllowedPrismaCommand(args: readonly string[]): boolean {
@@ -500,6 +517,7 @@ function isAllowedPrismaCommand(args: readonly string[]): boolean {
     ["event", "generate"],
     ["event", "validate"],
     ["event", "migrate", "status"],
+    ["event", "migrate", "deploy"],
   ];
   return allowedCommands.some(
     (command) =>
@@ -521,8 +539,14 @@ function prismaCommand(args: readonly string[]): string[] {
 }
 
 async function main(): Promise<void> {
-  if (mode !== "dev" && mode !== "prisma") {
-    throw new Error("Use this runner with `dev` or an allowlisted Prisma command.");
+  if (
+    mode !== "dev" &&
+    mode !== "prisma" &&
+    mode !== "bootstrap-super-admin"
+  ) {
+    throw new Error(
+      "Use this runner with `dev`, an allowlisted Prisma command, or Super Admin bootstrap.",
+    );
   }
 
   if (
@@ -530,7 +554,13 @@ async function main(): Promise<void> {
     (mode === "prisma" && !isAllowedPrismaCommand(prismaArgs))
   ) {
     throw new Error(
-      "Prisma test commands are limited to generate, validate, migrate status, and migrate deploy.",
+      "Prisma test commands are limited to generate, validate, migrate status, CMS migrate deploy, and verified local Event migrate deploy.",
+    );
+  }
+
+  if (mode === "bootstrap-super-admin" && prismaArgs.length > 0) {
+    throw new Error(
+      "Super Admin bootstrap does not accept additional command arguments.",
     );
   }
 
@@ -538,13 +568,25 @@ async function main(): Promise<void> {
   const status = await ensureCmsTestStack();
   applyStackEnvironment(status);
 
-  const command =
-    mode === "dev"
-      ? [
-          resolve(projectRoot, "node_modules/next/dist/bin/next"),
-          "dev",
-        ]
-      : prismaCommand(prismaArgs);
+  if (mode === "bootstrap-super-admin") {
+    process.exitCode = await runChild(
+      process.execPath,
+      [
+        "--import=tsx",
+        resolve(projectRoot, "scripts/bootstrap-super-admin.ts"),
+      ],
+    );
+    return;
+  }
+
+  const command = mode === "dev"
+    ? [
+        resolve(projectRoot, "node_modules/next/dist/bin/next"),
+        "dev",
+        "--hostname",
+        "127.0.0.1",
+      ]
+    : prismaCommand(prismaArgs);
   process.exitCode = await runChild(process.execPath, command);
 }
 

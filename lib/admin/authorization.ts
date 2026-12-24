@@ -2,14 +2,25 @@ import "server-only";
 
 import { cookies } from "next/headers";
 import { cmsPrisma } from "@/lib/db/cms";
-import { eventPrisma } from "@/lib/db/event";
+import { getEventPrisma } from "@/lib/db/event";
 import { authorizeAdmin, type AdminPrincipal, type AuthorizationDecision } from "@/lib/admin/access-policy";
 import { logAdminAudit } from "@/lib/admin/audit";
 import { adminSessionCookie, readAdminSessionToken } from "@/lib/admin/session";
+import { getAdminSessionRevocationRevision } from "@/lib/admin/session-revocation";
+import { isAdminSessionRevisionCurrent } from "@/lib/admin/session-revocation-policy";
+import {
+  getEffectiveAdminPermissions,
+  isSuperAdminRole,
+} from "@/lib/admin/role-catalog";
 
-export type AdminSession = Omit<AdminPrincipal, "eventIds"> & {
+export type AdminSession = Omit<
+  AdminPrincipal,
+  "eventIds" | "permissions" | "roleCodes"
+> & {
   email: string;
   fullName: string;
+  permissions: string[];
+  roleCodes: string[];
 };
 
 function isNextSignal(error: unknown): boolean {
@@ -56,21 +67,35 @@ export async function getAdminSession(): Promise<AdminSession | null> {
 
     if (!adminUser || adminUser.status !== "active") return null;
 
-    const permissions = new Set<string>();
-    const roleCodes = new Set<string>();
-    for (const assignment of adminUser.userRoles) {
-      roleCodes.add(assignment.role.code);
-      for (const rolePermission of assignment.role.permissions) {
-        permissions.add(rolePermission.permission.code);
-      }
+    const currentSessionRevision =
+      await getAdminSessionRevocationRevision(adminUser.id);
+    if (
+      !isAdminSessionRevisionCurrent(
+        claims.sessionRevision,
+        currentSessionRevision,
+      )
+    ) {
+      return null;
     }
+
+    const roleCodes = adminUser.userRoles.map(
+      (assignment) => assignment.role.code,
+    );
+    const permissions = getEffectiveAdminPermissions(
+      adminUser.userRoles.map((assignment) => ({
+        code: assignment.role.code,
+        permissions: assignment.role.permissions.map(
+          ({ permission }) => permission.code,
+        ),
+      })),
+    );
 
     return {
       id: adminUser.id,
       email: adminUser.email,
       fullName: adminUser.fullName,
-      permissions: [...permissions],
-      roleCodes: [...roleCodes],
+      permissions,
+      roleCodes,
     };
   } catch (error) {
     if (isNextSignal(error)) throw error;
@@ -80,6 +105,24 @@ export async function getAdminSession(): Promise<AdminSession | null> {
 }
 
 export async function getAdminEventIds(adminUserId: string): Promise<string[]> {
+  const adminUser = await cmsPrisma.adminUser.findFirst({
+    where: { id: adminUserId, status: "active" },
+    select: { userRoles: { select: { role: { select: { code: true } } } } },
+  });
+  if (!adminUser) return [];
+
+  if (adminUser.userRoles.some(
+    ({ role }) => role.code === "super_admin",
+  )) {
+    const eventPrisma = getEventPrisma();
+    const events = await eventPrisma.event.findMany({
+      select: { id: true },
+      orderBy: [{ startsAt: "asc" }, { name: "asc" }],
+    });
+    return events.map(({ id }) => id);
+  }
+
+  const eventPrisma = getEventPrisma();
   const assignments = await eventPrisma.eventStaffAssignment.findMany({
     where: { adminUserId },
     select: { eventId: true },
@@ -94,16 +137,15 @@ export async function isAdminAuthorizedForEvent(
   eventId: string,
   excludeRoleCode?: string,
 ): Promise<boolean> {
-  if (
-    !await isAdminCurrentlyAuthorized(
-      adminUserId,
-      permissionCode,
-      excludeRoleCode,
-    )
-  ) {
-    return false;
-  }
+  const authorization = await getCurrentAdminAuthorization(
+    adminUserId,
+    permissionCode,
+    excludeRoleCode,
+  );
+  if (!authorization.allowed) return false;
+  if (authorization.isSuperAdmin) return true;
 
+  const eventPrisma = getEventPrisma();
   const assignment = await eventPrisma.eventStaffAssignment.findUnique({
     where: { eventId_adminUserId: { eventId, adminUserId } },
     select: { eventId: true },
@@ -111,24 +153,15 @@ export async function isAdminAuthorizedForEvent(
   return Boolean(assignment);
 }
 
-export async function isAdminCurrentlyAuthorized(
+async function getCurrentAdminAuthorization(
   adminUserId: string,
   permissionCode: string,
   excludeRoleCode?: string,
-): Promise<boolean> {
+): Promise<{ allowed: boolean; isSuperAdmin: boolean }> {
   const adminUser = await cmsPrisma.adminUser.findFirst({
     where: {
       id: adminUserId,
       status: "active",
-      userRoles: {
-        some: {
-          role: {
-            permissions: {
-              some: { permission: { code: permissionCode } },
-            },
-          },
-        },
-      },
       ...(excludeRoleCode
         ? {
             NOT: {
@@ -137,9 +170,51 @@ export async function isAdminCurrentlyAuthorized(
           }
         : {}),
     },
-    select: { id: true },
+    select: {
+      userRoles: {
+        select: {
+          role: {
+            select: {
+              code: true,
+              permissions: {
+                select: { permission: { select: { code: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
   });
-  return Boolean(adminUser);
+  if (!adminUser) return { allowed: false, isSuperAdmin: false };
+
+  const roleAssignments = adminUser.userRoles.map(({ role }) => ({
+    code: role.code,
+    permissions: role.permissions.map(({ permission }) => permission.code),
+  }));
+  const roleCodes = roleAssignments.map(({ code }) => code);
+  if (isSuperAdminRole(roleCodes)) {
+    return { allowed: true, isSuperAdmin: true };
+  }
+
+  return {
+    allowed: getEffectiveAdminPermissions(roleAssignments).includes(
+      permissionCode,
+    ),
+    isSuperAdmin: false,
+  };
+}
+
+export async function isAdminCurrentlyAuthorized(
+  adminUserId: string,
+  permissionCode: string,
+  excludeRoleCode?: string,
+): Promise<boolean> {
+  const authorization = await getCurrentAdminAuthorization(
+    adminUserId,
+    permissionCode,
+    excludeRoleCode,
+  );
+  return authorization.allowed;
 }
 
 export async function requireAdminPermission(
@@ -149,7 +224,13 @@ export async function requireAdminPermission(
 ): Promise<{ session: AdminSession | null; decision: AuthorizationDecision }> {
   const session = await getAdminSession();
   let decision = authorizeAdmin(session, permissionCode);
-  if (decision.allowed && eventId && session) {
+  if (
+    decision.allowed &&
+    eventId &&
+    session &&
+    !isSuperAdminRole(session.roleCodes)
+  ) {
+    const eventPrisma = getEventPrisma();
     const assignment = await eventPrisma.eventStaffAssignment.findUnique({
       where: {
         eventId_adminUserId: { eventId, adminUserId: session.id },

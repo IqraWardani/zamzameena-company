@@ -1,14 +1,16 @@
 import { config as loadDotenv } from "dotenv";
 import { defineConfig, env } from "prisma/config";
 import {
-  assertCmsTestEnvironment,
   assertCmsTestPrismaCommandAllowed,
 } from "./lib/config/cms-test-environment";
-import { assertDatabaseEnvironment } from "./lib/config/database";
+import {
+  assertDatabaseEnvironment,
+  getEventDatabaseUrl,
+} from "./lib/config/database";
 
 if (process.env.CMS_TEST_MODE !== undefined) {
   assertCmsTestPrismaCommandAllowed("event", process.argv.slice(2));
-  assertCmsTestEnvironment(process.env);
+  getEventDatabaseUrl();
 } else {
   loadDotenv({ path: ".env.local" });
   assertDatabaseEnvironment(process.env);

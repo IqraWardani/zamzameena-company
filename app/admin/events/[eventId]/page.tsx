@@ -21,6 +21,7 @@ import {
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { cmsPrisma } from "@/lib/db/cms";
 import { eventPrisma as prisma } from "@/lib/db/event";
+import { getAdminEventAssignmentFilter } from "@/lib/admin/event-scope";
 
 type EventDetailPageProps = {
   params: Promise<{ eventId: string }>;
@@ -59,7 +60,7 @@ export default async function AdminEventDetailPage({
   const event = await prisma.event.findFirst({
     where: {
       id: eventId,
-      eventAssignments: { some: { adminUserId: session.id } },
+      ...getAdminEventAssignmentFilter(session),
     },
     include: {
       eventAssignments: {

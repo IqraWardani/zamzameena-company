@@ -252,50 +252,120 @@ function withNodeEnv<T>(nodeEnv: string, callback: () => T): T {
   }
 }
 
+function withCmsTestMode<T>(enabled: boolean, callback: () => T): T {
+  const previousCmsTestMode = process.env.CMS_TEST_MODE;
+  const previousPublicCmsTestMode = process.env.NEXT_PUBLIC_CMS_TEST_MODE;
+
+  if (enabled) {
+    process.env.CMS_TEST_MODE = "1";
+    process.env.NEXT_PUBLIC_CMS_TEST_MODE = "1";
+  } else {
+    Reflect.deleteProperty(process.env, "CMS_TEST_MODE");
+    Reflect.deleteProperty(process.env, "NEXT_PUBLIC_CMS_TEST_MODE");
+  }
+
+  try {
+    return callback();
+  } finally {
+    if (previousCmsTestMode === undefined) {
+      Reflect.deleteProperty(process.env, "CMS_TEST_MODE");
+    } else {
+      process.env.CMS_TEST_MODE = previousCmsTestMode;
+    }
+    if (previousPublicCmsTestMode === undefined) {
+      Reflect.deleteProperty(process.env, "NEXT_PUBLIC_CMS_TEST_MODE");
+    } else {
+      process.env.NEXT_PUBLIC_CMS_TEST_MODE = previousPublicCmsTestMode;
+    }
+  }
+}
+
 test("development falls back to loopback only when x-real-ip is absent", () => {
-  withNodeEnv("development", () => {
-    assert.equal(getTrustedClientIp(new Headers()), "127.0.0.1");
-    assert.equal(
-      getTrustedClientIp(new Headers({ "x-real-ip": "192.0.2.1" })),
-      "192.0.2.1",
-    );
-    assert.equal(
-      getTrustedClientIp(new Headers({ "x-real-ip": "not-an-ip" })),
-      null,
-    );
-  });
+  withCmsTestMode(false, () =>
+    withNodeEnv("development", () => {
+      assert.equal(getTrustedClientIp(new Headers()), "127.0.0.1");
+      assert.equal(
+        getTrustedClientIp(new Headers({ "x-real-ip": "192.0.2.1" })),
+        "192.0.2.1",
+      );
+      assert.equal(
+        getTrustedClientIp(new Headers({ "x-real-ip": "not-an-ip" })),
+        null,
+      );
+    }),
+  );
 });
 
 test("production does not fall back when x-real-ip is absent", () => {
-  withNodeEnv("production", () => {
-    assert.equal(getTrustedClientIp(new Headers()), null);
-    assert.equal(
-      getTrustedClientIp(new Headers({ "x-forwarded-for": "192.0.2.1" })),
-      null,
-    );
-  });
+  withCmsTestMode(false, () =>
+    withNodeEnv("production", () => {
+      assert.equal(getTrustedClientIp(new Headers()), null);
+      assert.equal(
+        getTrustedClientIp(new Headers({ "x-forwarded-for": "192.0.2.1" })),
+        null,
+      );
+    }),
+  );
+});
+
+test("CMS-Test development pins trusted IP to loopback and rejects spoofed IPs", () => {
+  withCmsTestMode(true, () =>
+    withNodeEnv("development", () => {
+      assert.equal(getTrustedClientIp(new Headers()), "127.0.0.1");
+      assert.equal(
+        getTrustedClientIp(new Headers({ "x-real-ip": "127.0.0.1" })),
+        "127.0.0.1",
+      );
+      assert.equal(
+        getTrustedClientIp(new Headers({ "x-real-ip": "::1" })),
+        "127.0.0.1",
+      );
+      assert.equal(
+        getTrustedClientIp(new Headers({ "x-real-ip": "192.0.2.1" })),
+        null,
+      );
+      assert.equal(
+        getTrustedClientIp(new Headers({ "x-real-ip": "not-an-ip" })),
+        null,
+      );
+    }),
+  );
+});
+
+test("CMS-Test IP handling does not alter production behavior", () => {
+  withCmsTestMode(true, () =>
+    withNodeEnv("production", () => {
+      assert.equal(getTrustedClientIp(new Headers()), null);
+      assert.equal(
+        getTrustedClientIp(new Headers({ "x-real-ip": "192.0.2.1" })),
+        "192.0.2.1",
+      );
+    }),
+  );
 });
 
 test("trusted client IP rejects malformed real IPs", () => {
-  withNodeEnv("development", () => {
-    assert.equal(
-      getTrustedClientIp(
-        new Headers({
-          "x-real-ip": "192.0.2.1, 198.51.100.2",
-          "x-forwarded-for": "203.0.113.4",
-        }),
-      ),
-      null,
-    );
-    assert.equal(
-      getTrustedClientIp(new Headers({ "x-real-ip": "not-an-ip" })),
-      null,
-    );
-    assert.equal(
-      getTrustedClientIp(new Headers({ "x-real-ip": "2001:DB8::1" })),
-      "2001:db8::1",
-    );
-  });
+  withCmsTestMode(false, () =>
+    withNodeEnv("development", () => {
+      assert.equal(
+        getTrustedClientIp(
+          new Headers({
+            "x-real-ip": "192.0.2.1, 198.51.100.2",
+            "x-forwarded-for": "203.0.113.4",
+          }),
+        ),
+        null,
+      );
+      assert.equal(
+        getTrustedClientIp(new Headers({ "x-real-ip": "not-an-ip" })),
+        null,
+      );
+      assert.equal(
+        getTrustedClientIp(new Headers({ "x-real-ip": "2001:DB8::1" })),
+        "2001:db8::1",
+      );
+    }),
+  );
 });
 
 test("HMAC identifiers are scoped, non-reversible, and require a strong secret", () => {
