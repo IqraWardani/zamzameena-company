@@ -3,7 +3,10 @@
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdminPermission } from "@/lib/admin/authorization";
+import {
+  isAdminAuthorizedForEvent,
+  requireAdminPermission,
+} from "@/lib/admin/authorization";
 import {
   ADMIN_DELETED_REGISTRATION_REASON,
   softDeleteUnpaidRegistration,
@@ -24,7 +27,7 @@ import {
   updateInvoiceTransferCodeUsage,
 } from "@/lib/registration/transfer-code";
 import { createFallbackInvoice } from "@/lib/registration/fallback-invoice";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import { issueConfirmedTicket } from "@/lib/tickets/ticket-issuance";
 import { prismaTicketIssueTransaction } from "@/lib/tickets/prisma-transaction";
 import { recordEarnedCommission } from "@/lib/sales/commission";
@@ -136,26 +139,6 @@ function prismaRegistrationDeletionTransaction(
         hasSalesCommission: registration.salesCommissions.length > 0,
       };
     },
-    isAdminAuthorized: async (adminUserId, eventId) => {
-      const admin = await transaction.adminUser.findFirst({
-        where: {
-          id: adminUserId,
-          status: "active",
-          eventAssignments: { some: { eventId } },
-          userRoles: {
-            some: {
-              role: {
-                permissions: {
-                  some: { permission: { code: PAYMENT_REVIEW_PERMISSION } },
-                },
-              },
-            },
-          },
-        },
-        select: { id: true },
-      });
-      return admin !== null;
-    },
     getTimestamp: () => getDatabaseTimestamp(transaction),
     cancelRegistration: async ({ registrationId, cancelledAt, cancellationReason }) => {
       const result = await transaction.registration.updateMany({
@@ -207,6 +190,19 @@ function prismaRegistrationDeletionTransaction(
 }
 
 const prismaRegistrationDeletionDatabase: RegistrationDeletionDatabase = {
+  findRegistrationEventId: async (registrationId) => {
+    const registration = await prisma.registration.findUnique({
+      where: { id: registrationId },
+      select: { eventId: true },
+    });
+    return registration?.eventId ?? null;
+  },
+  isAdminAuthorized: (adminUserId, eventId) =>
+    isAdminAuthorizedForEvent(
+      adminUserId,
+      PAYMENT_REVIEW_PERMISSION,
+      eventId,
+    ),
   transaction: (work) =>
     prisma.$transaction((transaction) =>
       work(prismaRegistrationDeletionTransaction(transaction)),
@@ -319,6 +315,15 @@ export async function reviewPayment(
   );
   if (!session) redirect("/admin/login");
   if (!access.allowed) redirect("/admin/access-denied");
+  if (
+    !await isAdminAuthorizedForEvent(
+      session.id,
+      PAYMENT_REVIEW_PERMISSION,
+      eventId,
+    )
+  ) {
+    redirect("/admin/access-denied");
+  }
 
   try {
     const outcome = await prisma.$transaction(async (transaction) => {
@@ -353,24 +358,6 @@ export async function reviewPayment(
         return "not_found" as const;
       }
 
-      const stillAuthorized = await transaction.adminUser.findFirst({
-        where: {
-          id: session.id,
-          status: "active",
-          eventAssignments: { some: { eventId } },
-          userRoles: {
-            some: {
-              role: {
-                permissions: {
-                  some: { permission: { code: PAYMENT_REVIEW_PERMISSION } },
-                },
-              },
-            },
-          },
-        },
-        select: { id: true },
-      });
-      if (!stillAuthorized) return "forbidden" as const;
       if (
         !isValidPaymentReviewTransition({
           paymentStatus: current.status,
@@ -469,8 +456,6 @@ export async function reviewPayment(
     });
 
     switch (outcome) {
-      case "forbidden":
-        return { error: "Izin Anda untuk event ini sudah tidak berlaku." };
       case "not_found":
         return { error: "Klaim pembayaran tidak ditemukan pada event yang ditugaskan." };
       case "illegal_transition":
@@ -525,6 +510,15 @@ export async function confirmUnclaimedPayment(
   );
   if (!session) redirect("/admin/login");
   if (!access.allowed) redirect("/admin/access-denied");
+  if (
+    !await isAdminAuthorizedForEvent(
+      session.id,
+      PAYMENT_REVIEW_PERMISSION,
+      eventId,
+    )
+  ) {
+    redirect("/admin/access-denied");
+  }
 
   try {
     const outcome = await prisma.$transaction(async (transaction) => {
@@ -554,25 +548,6 @@ export async function confirmUnclaimedPayment(
         },
       });
       if (!current || current.eventId !== eventId) return "not_found" as const;
-
-      const stillAuthorized = await transaction.adminUser.findFirst({
-        where: {
-          id: session.id,
-          status: "active",
-          eventAssignments: { some: { eventId } },
-          userRoles: {
-            some: {
-              role: {
-                permissions: {
-                  some: { permission: { code: PAYMENT_REVIEW_PERMISSION } },
-                },
-              },
-            },
-          },
-        },
-        select: { id: true },
-      });
-      if (!stillAuthorized) return "forbidden" as const;
 
       const invoices = current.invoices;
       if (
@@ -721,8 +696,6 @@ export async function confirmUnclaimedPayment(
     });
 
     switch (outcome) {
-      case "forbidden":
-        return { error: "Izin Anda untuk event ini sudah tidak berlaku." };
       case "not_found":
         return { error: "Pendaftaran tidak ditemukan pada event yang ditugaskan." };
       case "already_paid":

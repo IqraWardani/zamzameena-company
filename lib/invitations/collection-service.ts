@@ -17,7 +17,6 @@ export type InvitationRegistrationRecord = {
 };
 
 export type InvitationCollectionTransaction = {
-  isStaffAuthorized(adminUserId: string, eventId: string): Promise<boolean>;
   lockInvitationCode(eventId: string, code: string): Promise<void>;
   findInvitationCode(eventId: string, code: string): Promise<InvitationCodeRecord | null>;
   lockRegistration(registrationId: string): Promise<void>;
@@ -44,6 +43,7 @@ export type InvitationCollectionTransaction = {
 };
 
 export type InvitationCollectionRepository = {
+  isStaffAuthorized(adminUserId: string, eventId: string): Promise<boolean>;
   transaction<T>(
     work: (transaction: InvitationCollectionTransaction) => Promise<T>,
   ): Promise<T>;
@@ -145,12 +145,12 @@ export async function collectInvitationByCode(
 ): Promise<InvitationCollectionResult> {
   const codeValue = normalizeInvitationCode(input.code);
   if (!codeValue) return { success: false, reason: "code_invalid" };
+  if (!(await repository.isStaffAuthorized(input.actorAdminUserId, input.eventId))) {
+    return { success: false, reason: "forbidden" };
+  }
   const now = input.now ?? new Date();
 
   return repository.transaction(async (transaction) => {
-    if (!(await transaction.isStaffAuthorized(input.actorAdminUserId, input.eventId))) {
-      return { success: false, reason: "forbidden" };
-    }
     await transaction.lockInvitationCode(input.eventId, codeValue);
     const code = await transaction.findInvitationCode(input.eventId, codeValue);
     if (!code || !isInvitationCodeUsable(code, input.eventId, now)) {
@@ -177,10 +177,10 @@ export async function collectInvitationByParticipantSearch(
     actorAdminUserId: string;
   },
 ): Promise<InvitationCollectionResult> {
+  if (!(await repository.isStaffAuthorized(input.actorAdminUserId, input.eventId))) {
+    return { success: false, reason: "forbidden" };
+  }
   return repository.transaction(async (transaction) => {
-    if (!(await transaction.isStaffAuthorized(input.actorAdminUserId, input.eventId))) {
-      return { success: false, reason: "forbidden" };
-    }
     return recordCollection(transaction, {
       eventId: input.eventId,
       registrationId: input.registrationId,

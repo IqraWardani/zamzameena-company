@@ -4,9 +4,12 @@ import { randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdminPermission } from "@/lib/admin/authorization";
+import {
+  isAdminAuthorizedForEvent,
+  requireAdminPermission,
+} from "@/lib/admin/authorization";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import {
   collectInvitationByCode,
   collectInvitationByParticipantSearch,
@@ -34,33 +37,6 @@ async function authorizeEvent(eventId: string) {
   if (!session) redirect("/admin/login");
   if (!decision.allowed) redirect("/admin/access-denied");
   return session;
-}
-
-async function isStillAuthorized(
-  transaction: Prisma.TransactionClient,
-  adminUserId: string,
-  eventId: string,
-): Promise<boolean> {
-  const staff = await transaction.adminUser.findFirst({
-    where: {
-      id: adminUserId,
-      status: "active",
-      eventAssignments: { some: { eventId } },
-      userRoles: {
-        some: {
-          role: {
-            permissions: {
-              some: {
-                permission: { code: EVENT_PERMISSIONS.collectInvitations },
-              },
-            },
-          },
-        },
-      },
-    },
-    select: { id: true },
-  });
-  return Boolean(staff);
 }
 
 function collectionResultMessage(result: InvitationCollectionResult): InvitationOperationState {
@@ -112,10 +88,18 @@ export async function createInvitationCode(
   }
 
   const code = `ZAS-${randomBytes(12).toString("hex").toUpperCase()}`;
+  if (
+    !await isAdminAuthorizedForEvent(
+      session.id,
+      EVENT_PERMISSIONS.collectInvitations,
+      eventId,
+    )
+  ) {
+    return { error: "Izin Anda untuk event ini sudah tidak berlaku." };
+  }
   let created: { code: string; created: boolean } | null;
   try {
   created = await prisma.$transaction(async (transaction) => {
-    if (!(await isStillAuthorized(transaction, session.id, eventId))) return null;
     await transaction.$queryRaw(
       Prisma.sql`SELECT id FROM registrations WHERE id = ${registrationId}::uuid FOR UPDATE`,
     );

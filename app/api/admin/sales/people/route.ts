@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdminPermission } from "@/lib/admin/authorization";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import {
   ADMIN_SALES_PERSON_SEARCH_MIN_LENGTH,
   ADMIN_SALES_PERSON_SEARCH_LIMIT,

@@ -5,7 +5,8 @@ import { EventWizard } from "@/components/admin/event-create-wizard";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
+import { getAdminEventAssignmentFilter } from "@/lib/admin/event-scope";
 
 type EditEventPageProps = {
   params: Promise<{ eventId: string }>;
@@ -24,7 +25,7 @@ export default async function EditAdminEventPage({ params }: EditEventPageProps)
   const event = await prisma.event.findFirst({
     where: {
       id: eventId,
-      eventAssignments: { some: { adminUserId: session.id } },
+      ...getAdminEventAssignmentFilter(session),
     },
     include: {
       keyVisuals: {

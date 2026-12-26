@@ -54,11 +54,173 @@ jobs:
           VPS_HOST: ${{ vars.VPS_HOST }}
           VPS_USER: ${{ vars.VPS_USER }}
         run: |
-          ssh -4 -i ~/.ssh/id_ed25519 "$VPS_USER@$VPS_HOST" '
-            set -e
-            test -f /opt/zas/.env || {
-              echo "Deployment stopped: /opt/zas/.env is missing."
-              exit 1
-            }
-            docker compose -f /opt/zas/app/docker-compose.yml up -d --build
-          '
+          ssh -4 -i ~/.ssh/id_ed25519 "$VPS_USER@$VPS_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          compose_file=/opt/zas/app/docker-compose.yml
+          env_file=/opt/zas/.env
+          app_image=zas-web:deployment
+          rollback_image=zas-web:rollback
+          candidate_image="zas-web:candidate-$$"
+          candidate_container="zas-web-candidate-$$"
+          rollback_container="zas-web-rollback-check-$$"
+
+          test -f "$env_file" || {
+            echo "Deployment stopped: /opt/zas/.env is missing."
+            exit 1
+          }
+
+          if ! docker inspect zas-web >/dev/null 2>&1 ||
+             [ "$(docker inspect --format='{{.State.Running}}' zas-web)" != "true" ]; then
+            echo "Deployment stopped: a running zas-web container is required for a recoverable update."
+            exit 1
+          fi
+          previous_image_id=$(docker inspect --format='{{.Image}}' zas-web)
+          if ! docker tag "$previous_image_id" "$rollback_image"; then
+            echo "Deployment stopped: the previous image could not be preserved for rollback."
+            exit 1
+          fi
+
+          compose() {
+            docker compose --env-file "$env_file" -f "$compose_file" "$@"
+          }
+
+          cleanup_candidate() {
+            if docker inspect "$candidate_container" >/dev/null 2>&1; then
+              if ! docker rm -f "$candidate_container" >/dev/null; then
+                echo "Could not remove the temporary candidate container."
+                return 1
+              fi
+            fi
+          }
+          cleanup_rollback_check() {
+            if docker inspect "$rollback_container" >/dev/null 2>&1; then
+              if ! docker rm -f "$rollback_container" >/dev/null; then
+                echo "Could not remove the temporary rollback compatibility container."
+                return 1
+              fi
+            fi
+          }
+          cleanup_candidate_image() {
+            if docker image inspect "$candidate_image" >/dev/null 2>&1; then
+              if ! docker image rm "$candidate_image" >/dev/null; then
+                echo "Temporary candidate image cleanup remains incomplete."
+                return 1
+              fi
+            fi
+          }
+          cleanup_temporary_resources() {
+            cleanup_candidate || echo "Temporary candidate cleanup remains incomplete."
+            cleanup_rollback_check || echo "Temporary rollback check cleanup remains incomplete."
+            cleanup_candidate_image || true
+          }
+          trap cleanup_temporary_resources EXIT
+
+          probe_readiness() {
+            docker exec "$1" node /app/scripts/deployment-readiness.mjs all
+          }
+
+          wait_for_readiness() {
+            attempt=1
+            while [ "$attempt" -le 30 ]; do
+              if probe_readiness "$1"; then
+                return 0
+              fi
+              attempt=$((attempt + 1))
+              sleep 2
+            done
+            return 1
+          }
+
+          copy_rollback_probe() {
+            docker cp \
+              /opt/zas/app/scripts/deployment-readiness.mjs \
+              "$1:/tmp/zas-deployment-readiness.mjs" >/dev/null
+          }
+
+          probe_rollback_compatibility() {
+            docker exec "$1" node /tmp/zas-deployment-readiness.mjs rollback
+          }
+
+          wait_for_rollback_compatibility() {
+            attempt=1
+            while [ "$attempt" -le 30 ]; do
+              if probe_rollback_compatibility "$1"; then
+                return 0
+              fi
+              attempt=$((attempt + 1))
+              sleep 2
+            done
+            return 1
+          }
+
+          restore_previous_image() {
+            echo "Deployment readiness failed; restoring the previous application image."
+            if ! docker tag "$rollback_image" "$app_image"; then
+              echo "Recovery failed: the previous image could not be restored."
+              return 1
+            fi
+            if ! ZAS_APP_IMAGE="$app_image" compose up -d --no-build --force-recreate app; then
+              echo "Recovery failed: the previous application container could not be recreated."
+              return 1
+            fi
+            if ! copy_rollback_probe zas-web ||
+               ! wait_for_rollback_compatibility zas-web; then
+              echo "The previous image was restored, but its runtime compatibility check failed."
+              return 1
+            fi
+            echo "The previous application image passed its compatible health check. No database rollback was performed."
+          }
+
+          ZAS_APP_IMAGE="$candidate_image" compose build app
+          ZAS_APP_IMAGE="$candidate_image" compose run --rm --no-deps \
+            --entrypoint node app /app/scripts/deployment-preflight.mjs
+
+          ZAS_APP_IMAGE="$candidate_image" compose run -d --no-deps \
+            --name "$candidate_container" app >/dev/null
+          if ! wait_for_readiness "$candidate_container"; then
+            echo "Candidate failed CMS/Event readiness; the active container was not replaced."
+            exit 1
+          fi
+          if ! cleanup_candidate; then
+            echo "Candidate cleanup failed; the active container was not replaced."
+            exit 1
+          fi
+
+          if ! docker run -d --rm \
+            --name "$rollback_container" \
+            --network container:zas-web \
+            --env-file "$env_file" \
+            -e HOSTNAME=127.0.0.1 \
+            -e PORT=3001 \
+            "$previous_image_id" >/dev/null; then
+            echo "The previous image could not be tested with the current runtime configuration; active service was not replaced."
+            exit 1
+          fi
+          if ! copy_rollback_probe "$rollback_container" ||
+             ! wait_for_rollback_compatibility "$rollback_container"; then
+            echo "The previous image failed its runtime compatibility check; active service was not replaced."
+            exit 1
+          fi
+          if ! cleanup_rollback_check; then
+            echo "Rollback compatibility container cleanup failed; active service was not replaced."
+            exit 1
+          fi
+
+          if ! docker tag "$candidate_image" "$app_image"; then
+            echo "Candidate image could not be promoted; active service was not replaced."
+            exit 1
+          fi
+
+          if ! ZAS_APP_IMAGE="$app_image" compose up -d --no-build --force-recreate app; then
+            restore_previous_image || true
+            exit 1
+          fi
+
+          if ! wait_for_readiness zas-web; then
+            restore_previous_image || true
+            exit 1
+          fi
+
+          cleanup_candidate_image || true
+          echo "Deployment completed with CMS and Event readiness verified."
+          REMOTE

@@ -1,10 +1,10 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/cms";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/db";
+import { cmsPrisma as prisma } from "@/lib/db/cms";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import {
   createMediaCoverObjectKey,

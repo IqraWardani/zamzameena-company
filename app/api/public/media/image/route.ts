@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { cmsPrisma as prisma } from "@/lib/db/cms";
 import { buildMediaImageHttpResponse } from "@/lib/media/image-response";
 import { buildPublishedMediaWhere } from "@/lib/media/policy";
 import { isMediaUuid, MEDIA_SLUG_PATTERN } from "@/lib/media/validation";

@@ -1,7 +1,7 @@
 import "server-only";
 
-import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { Prisma } from "@/generated/cms";
+import { cmsPrisma as prisma } from "@/lib/db/cms";
 import type {
   LoginReservationResult,
   RateLimitBucket,

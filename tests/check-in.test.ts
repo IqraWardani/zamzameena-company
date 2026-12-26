@@ -16,7 +16,10 @@ const CHECKED_AT = new Date("2026-11-15T07:30:00.000Z");
 const TICKET_CODE = "ZAS-TKT-0123456789ABCDEF0123456789ABCDEF";
 
 class MemoryCheckInRepository implements CheckInRepository {
-  authorized = true;
+  rolePermissionActive = true;
+  eventAssignmentActive = true;
+  authorizationCheck?: () => Promise<boolean>;
+  transactionCalls = 0;
   ticket: CheckInTicket | null = {
     id: "ticket-1",
     ticketCode: TICKET_CODE,
@@ -29,10 +32,18 @@ class MemoryCheckInRepository implements CheckInRepository {
   persistedCheckIns: Array<{ eventId: string; registrationId: string; ticketId: string; adminUserId: string }> = [];
   auditEntries: Array<{ eventId: string; registrationId: string; ticketId: string; adminUserId: string; merchandiseReceived: boolean }> = [];
 
+  isStaffAuthorized(_adminUserId: string, eventId: string): Promise<boolean> {
+    if (this.authorizationCheck) return this.authorizationCheck();
+    return Promise.resolve(
+      this.rolePermissionActive &&
+        this.eventAssignmentActive &&
+        eventId === EVENT_ID,
+    );
+  }
+
   transaction<T>(work: (transaction: CheckInTransaction) => Promise<T>): Promise<T> {
+    this.transactionCalls += 1;
     const transaction: CheckInTransaction = {
-      isStaffAuthorized: async (_adminUserId, eventId) =>
-        this.authorized && eventId === EVENT_ID,
       findTicketByCode: async (ticketCode) =>
         ticketCode === this.ticket?.ticketCode ? this.ticket : null,
       lockRegistration: async () => {},
@@ -233,7 +244,8 @@ test("unconfirmed registration is rejected", async () => {
 
 test("operator without event assignment and permission is denied", async () => {
   const repository = new MemoryCheckInRepository();
-  repository.authorized = false;
+  repository.rolePermissionActive = false;
+  repository.eventAssignmentActive = false;
   const result = await checkInByTicketCode(repository, {
     eventId: EVENT_ID,
     adminUserId: ADMIN_ID,
@@ -243,6 +255,33 @@ test("operator without event assignment and permission is denied", async () => {
 
   assert.deepEqual(result, { status: "access_denied" });
   assert.equal(repository.persistedCheckIns.length, 0);
+});
+
+test("revoked role permission or Event assignment during authorization prevents check-in transaction", async () => {
+  for (const revoked of ["rolePermissionActive", "eventAssignmentActive"] as const) {
+    const repository = new MemoryCheckInRepository();
+    let releaseAuthorization!: () => void;
+    repository.authorizationCheck = () =>
+      new Promise((resolve) => {
+        releaseAuthorization = () =>
+          resolve(
+            repository.rolePermissionActive && repository.eventAssignmentActive,
+          );
+      });
+
+    const pending = checkInByTicketCode(repository, {
+      eventId: EVENT_ID,
+      adminUserId: ADMIN_ID,
+      ticketCode: TICKET_CODE,
+      merchandiseReceived: true,
+    });
+    repository[revoked] = false;
+    releaseAuthorization();
+
+    assert.deepEqual(await pending, { status: "access_denied" });
+    assert.equal(repository.transactionCalls, 0);
+    assert.equal(repository.persistedCheckIns.length, 0);
+  }
 });
 
 test("manual search only validates registrations in the selected event", async () => {

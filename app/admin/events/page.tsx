@@ -5,7 +5,8 @@ import { logout } from "@/app/admin/actions";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
 import { requireAdminPermission } from "@/lib/admin/authorization";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
+import { getAdminEventAssignmentFilter } from "@/lib/admin/event-scope";
 
 export default async function AdminEventsPage() {
   const { session, decision } = await requireAdminPermission(
@@ -16,7 +17,7 @@ export default async function AdminEventsPage() {
   if (!decision.allowed) redirect("/admin/access-denied");
 
   const events = await prisma.event.findMany({
-    where: { eventAssignments: { some: { adminUserId: session.id } } },
+    where: getAdminEventAssignmentFilter(session),
     select: {
       id: true,
       slug: true,
@@ -40,13 +41,17 @@ export default async function AdminEventsPage() {
         <div>
           <p className="zas-admin-eyebrow">ZAS EVENT ADMINISTRATION</p>
           <h1>Events</h1>
-          <p>Showing only events assigned to your account.</p>
+          <p>
+            {session.roleCodes.includes("super_admin")
+              ? "Showing all events."
+              : "Showing only events assigned to your account."}
+          </p>
         </div>
         <div className="zas-admin-header-actions">
           {session.permissions.includes(EVENT_PERMISSIONS.create) && (
             <Link className="zas-admin-primary-link" href="/admin/events/new">Create event</Link>
           )}
-          <form action={logout}>
+          <form action={logout} data-admin-logout="">
             <button className="zas-admin-logout" type="submit">Sign out</button>
           </form>
         </div>

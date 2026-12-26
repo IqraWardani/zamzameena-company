@@ -2,21 +2,22 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { getAdminDashboardBackLinkHref } from "@/lib/admin/navigation-items";
 
 export function DashboardBackLink() {
   const pathname = usePathname();
+  const href = getAdminDashboardBackLinkHref(
+    pathname,
+    process.env.NEXT_PUBLIC_CMS_TEST_MODE === "1",
+  );
 
-  if (
-    pathname === "/admin" ||
-    pathname === "/admin/login" ||
-    pathname === "/admin/portal"
-  ) return null;
+  if (!href) return null;
 
   return (
     <Link
       aria-label="Kembali ke Dashboard Admin"
       className="zas-admin-dashboard-back-link"
-      href="/admin"
+      href={href}
       prefetch={true}
     >
       <span aria-hidden="true">←</span>

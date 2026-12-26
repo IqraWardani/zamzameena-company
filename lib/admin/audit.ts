@@ -1,7 +1,7 @@
 import "server-only";
 
-import type { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import type { Prisma } from "@/generated/cms";
+import { cmsPrisma as prisma } from "@/lib/db/cms";
 
 type AdminAuditInput = {
   action: string;

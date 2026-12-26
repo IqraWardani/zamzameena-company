@@ -3,7 +3,7 @@ import { requireAdminPermission } from "@/lib/admin/authorization";
 import { getParticipantSession } from "@/lib/participant/session";
 import { canAccessPaymentProof } from "@/lib/payments/document-access";
 import { createPrivateObjectDownloadUrl } from "@/lib/payments/storage";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 type DownloadRouteProps = {
   params: Promise<{ documentId: string }>;

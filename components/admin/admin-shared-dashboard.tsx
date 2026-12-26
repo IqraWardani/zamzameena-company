@@ -4,9 +4,12 @@ import {
   type AdminSummaryMetric,
 } from "@/components/admin/admin-summary-cards";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import type { AdminSession } from "@/lib/admin/authorization";
+import {
+  getAdminEventIds,
+  type AdminSession,
+} from "@/lib/admin/authorization";
 import { getAdminNavigationItems } from "@/lib/admin/navigation-items";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 export async function AdminSharedDashboard({
   session,
@@ -22,7 +25,7 @@ export async function AdminSharedDashboard({
   showSummary?: boolean;
 }) {
   const canReadEvents = session.permissions.includes(EVENT_PERMISSIONS.read);
-  const eventIds = [...session.eventIds];
+  const eventIds = await getAdminEventIds(session.id);
   const [totalEvents, draftEvents, publishedEvents, totalRegistrations] =
     showSummary && canReadEvents && eventIds.length > 0
       ? await Promise.all([
@@ -66,7 +69,9 @@ export async function AdminSharedDashboard({
 
   return (
     <div className="zas-admin-shared-header">
-      <AdminNavigation items={getAdminNavigationItems(session)} />
+      <AdminNavigation
+        items={getAdminNavigationItems(session, eventIds.length > 0)}
+      />
       {showSummary && (
         <AdminSummaryCards
           ariaLabel={ariaLabel}

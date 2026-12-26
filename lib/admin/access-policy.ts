@@ -1,7 +1,9 @@
+import { isSuperAdminRole } from "@/lib/admin/role-catalog";
+
 export type AdminPrincipal = {
   id: string;
   permissions: readonly string[];
-  eventIds: readonly string[];
+  eventIds?: readonly string[];
   roleCodes?: readonly string[];
 };
 
@@ -15,6 +17,7 @@ export function authorizeAdmin(
   eventId?: string,
 ): AuthorizationDecision {
   if (!principal) return { allowed: false, reason: "unauthenticated" };
+  if (isSuperAdminRole(principal.roleCodes)) return { allowed: true };
   if (!principal.permissions.includes(permissionCode)) {
     return { allowed: false, reason: "permission_denied" };
   }
@@ -24,7 +27,7 @@ export function authorizeAdmin(
   ) {
     return { allowed: false, reason: "permission_denied" };
   }
-  if (eventId && !principal.eventIds.includes(eventId)) {
+  if (eventId && !principal.eventIds?.includes(eventId)) {
     return { allowed: false, reason: "event_scope_denied" };
   }
 

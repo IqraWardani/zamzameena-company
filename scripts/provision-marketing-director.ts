@@ -1,7 +1,10 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
-import { getDatabaseUrl } from "../lib/config/database";
-import { hashAdminPassword } from "../lib/security/password-hash";
+import { PrismaClient as EventPrismaClient } from "@prisma/client";
+import { PrismaClient as CmsPrismaClient } from "../generated/cms";
+import {
+  getCmsDatabaseUrl,
+  getEventDatabaseUrl,
+} from "../lib/config/database";
 
 function prompt(label: string, hidden = false): Promise<string> {
   if (!process.stdin.isTTY || !process.stdin.setRawMode) {
@@ -53,8 +56,7 @@ async function provisionMarketingDirector() {
   const email = (await prompt("Director email: ")).trim().toLowerCase();
   const fullName = (await prompt("Director full name: ")).trim();
   const eventSlug = (await prompt("Assigned event slug: ")).trim();
-  const password = await prompt("New password (input hidden): ", true);
-  const passwordConfirmation = await prompt("Confirm password (input hidden): ", true);
+  const authUserId = (await prompt("Verified Supabase Auth user ID: ")).trim();
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) {
     throw new Error("Enter a valid email address (maximum 320 characters).");
@@ -65,54 +67,81 @@ async function provisionMarketingDirector() {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(eventSlug) || eventSlug.length > 160) {
     throw new Error("Enter a valid event slug.");
   }
-  if (password.length < 12 || password.length > 128) {
-    throw new Error("Password must be between 12 and 128 characters.");
-  }
-  if (password !== passwordConfirmation) {
-    throw new Error("Password confirmation does not match.");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(authUserId)) {
+    throw new Error("Enter the verified UUID of the existing Supabase Auth user.");
   }
 
-  const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: getDatabaseUrl() }),
+  const cms = new CmsPrismaClient({
+    adapter: new PrismaPg({ connectionString: getCmsDatabaseUrl() }),
+  });
+  const eventDb = new EventPrismaClient({
+    adapter: new PrismaPg({ connectionString: getEventDatabaseUrl() }),
   });
   try {
-    const passwordHash = await hashAdminPassword(password);
-    const user = await prisma.$transaction(async (transaction) => {
-      const event = await transaction.event.findUnique({
-        where: { slug: eventSlug },
-        select: { id: true },
-      });
-      if (!event) throw new Error("The requested event does not exist.");
+    const event = await eventDb.event.findUnique({
+      where: { slug: eventSlug },
+      select: { id: true },
+    });
+    if (!event) throw new Error("The requested event does not exist.");
 
-      const role = await transaction.role.findUnique({
+    const user = await cms.$transaction(async (transaction) => {
+      const byAuthId = await transaction.adminUser.findUnique({
+        where: { authUserId },
+        select: { id: true, email: true },
+      });
+      if (byAuthId && byAuthId.email !== email) {
+        throw new Error("The Auth identity is already linked to a different admin email.");
+      }
+      const byEmail = await transaction.adminUser.findUnique({
+        where: { email },
+        select: { id: true, authUserId: true },
+      });
+      if (byEmail && byEmail.authUserId !== authUserId) {
+        throw new Error("This email is already linked to a different or unmapped admin identity.");
+      }
+      const role = await transaction.role.upsert({
         where: { code: "marketing_director" },
-        select: { id: true },
+        create: {
+          code: "marketing_director",
+          name: "Marketing Director",
+          description: "Read-only access to assigned-event sales management.",
+          isSystem: true,
+        },
+        update: { isSystem: true },
       });
-      if (!role) throw new Error("Run the sales-management migration before provisioning the director.");
-      const permission = await transaction.permission.findUnique({
+      const permission = await transaction.permission.upsert({
         where: { code: "sales.read" },
-        select: { id: true },
+        create: { code: "sales.read", name: "View sales management" },
+        update: {},
       });
-      if (!permission) throw new Error("The sales.read permission has not been installed.");
 
-      const adminUser = await transaction.adminUser.create({
-        data: { email, fullName, passwordHash },
-        select: { id: true },
-      });
+      const adminUser = byAuthId
+        ? await transaction.adminUser.update({
+            where: { id: byAuthId.id },
+            data: { fullName, status: "active" },
+            select: { id: true },
+          })
+        : await transaction.adminUser.create({
+            data: { authUserId, email, fullName, status: "active" },
+            select: { id: true },
+          });
       await transaction.rolePermission.createMany({
         data: [{ roleId: role.id, permissionId: permission.id }],
         skipDuplicates: true,
       });
-      await transaction.adminUserRole.create({
-        data: { adminUserId: adminUser.id, roleId: role.id },
-      });
-      await transaction.eventStaffAssignment.create({
-        data: { adminUserId: adminUser.id, eventId: event.id },
+      await transaction.adminUserRole.upsert({
+        where: {
+          adminUserId_roleId: {
+            adminUserId: adminUser.id,
+            roleId: role.id,
+          },
+        },
+        create: { adminUserId: adminUser.id, roleId: role.id },
+        update: {},
       });
       await transaction.auditLog.create({
         data: {
           actorAdminUserId: adminUser.id,
-          eventId: event.id,
           entityId: adminUser.id,
           entityType: "admin_user",
           action: "marketing_director_provisioned",
@@ -125,9 +154,44 @@ async function provisionMarketingDirector() {
       });
       return adminUser;
     });
+
+    try {
+      await eventDb.$transaction(async (transaction) => {
+        const assignment = await transaction.eventStaffAssignment.upsert({
+          where: {
+            eventId_adminUserId: { eventId: event.id, adminUserId: user.id },
+          },
+          create: {
+            eventId: event.id,
+            adminUserId: user.id,
+            assignedByAdminUserId: user.id,
+          },
+          update: { assignedByAdminUserId: user.id },
+        });
+        await transaction.auditLog.create({
+          data: {
+            actorAdminUserId: user.id,
+            eventId: event.id,
+            entityId: user.id,
+            entityType: "event_staff_assignment",
+            action: "marketing_director_assigned",
+            metadata: {
+              assignedAt: assignment.assignedAt.toISOString(),
+              provisioningMethod: "interactive_cli",
+            },
+          },
+        });
+      });
+    } catch (error) {
+      console.error(
+        "CMS identity is provisioned, but the Event assignment failed. Rerun this script after resolving the Event database issue.",
+      );
+      throw error;
+    }
+
     console.log(`Marketing Director provisioned successfully (id: ${user.id}).`);
   } finally {
-    await prisma.$disconnect();
+    await Promise.all([cms.$disconnect(), eventDb.$disconnect()]);
   }
 }
 

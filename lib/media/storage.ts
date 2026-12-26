@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { assertCmsTestEnvironment } from "@/lib/config/cms-test-environment";
+import { getCmsMediaStorageEnvironment } from "@/lib/config/storage-environment";
 import type { KeyVisualContentType } from "@/lib/key-visual/validation";
 
 const MEDIA_OBJECT_PREFIX = "supabase/media/";
@@ -20,14 +21,13 @@ function getMediaStorageConfig(): SupabaseMediaStorageConfig {
   }
   if (cachedStorageConfig) return cachedStorageConfig;
 
-  const url = process.env.SUPABASE_URL;
-  const secretKey = process.env.SUPABASE_SECRET_KEY;
-  const bucket = process.env.SUPABASE_STORAGE_BUCKET;
+  const storageEnvironment = getCmsMediaStorageEnvironment(process.env);
+  const { url, secretKey, bucket } = storageEnvironment;
   if (!url || !secretKey || !bucket) {
     const missing = [
-      !url && "SUPABASE_URL",
-      !secretKey && "SUPABASE_SECRET_KEY",
-      !bucket && "SUPABASE_STORAGE_BUCKET",
+      !url && `${storageEnvironment.variablePrefix}_URL`,
+      !secretKey && `${storageEnvironment.variablePrefix}_SECRET_KEY`,
+      !bucket && `${storageEnvironment.variablePrefix}_STORAGE_BUCKET`,
     ].filter(Boolean);
     throw new Error(
       `Supabase Media storage is not fully configured: ${missing.join(", ")}.`,
