@@ -708,6 +708,17 @@ export function getMediaDocumentImageIds(
   return [...ids];
 }
 
+export function isMediaImageReferencedInline(
+  content: string,
+  galleryImageId: string,
+): boolean {
+  const normalized = normalizeSubmittedMediaContent(content);
+  return (
+    normalized.success &&
+    getMediaDocumentImageIds(normalized.document).includes(galleryImageId)
+  );
+}
+
 export function selectPublicMediaGalleryImages<
   T extends { id: string; showInPublicGallery: boolean },
 >(content: string, galleryImages: readonly T[]): T[] {
