@@ -7,12 +7,38 @@ export type AdminNavigationItem = {
   label: string;
 };
 
+export function getAdminDashboardBackLinkHref(
+  pathname: string,
+  cmsTestMode: boolean,
+): string | null {
+  if (
+    pathname === "/admin" ||
+    pathname === "/admin/login" ||
+    pathname === "/admin/portal"
+  ) {
+    return null;
+  }
+
+  const isAdminManagementRoute =
+    pathname === "/admin/users" || pathname.startsWith("/admin/users/");
+  if (isAdminManagementRoute) return null;
+
+  const isMediaRoute =
+    pathname === "/admin/media" || pathname.startsWith("/admin/media/");
+  if (cmsTestMode && isMediaRoute) {
+    return pathname === "/admin/media" ? null : "/admin/media";
+  }
+
+  return "/admin";
+}
+
 export function getAdminNavigationItems(
   session: AdminSession,
+  hasEventAssignments: boolean,
 ): AdminNavigationItem[] {
   const canManageKeyVisuals =
     session.permissions.includes(EVENT_PERMISSIONS.update) &&
-    session.eventIds.length > 0;
+    hasEventAssignments;
 
   return [
     { permission: EVENT_PERMISSIONS.read, href: "/admin/events", label: "Daftar Event" },

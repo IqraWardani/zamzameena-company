@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getParticipantSession } from "@/lib/participant/session";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 export const metadata: Metadata = {
   title: "Invoice Preview",

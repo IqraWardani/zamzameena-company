@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { logout } from "@/app/admin/actions";
 import { getAvailableAdminDashboardChoices } from "@/lib/admin/dashboard-choices";
 import { getAdminSession } from "@/lib/admin/authorization";
+import { isSuperAdminRole } from "@/lib/admin/role-catalog";
 
 export const metadata: Metadata = {
   title: "Pilih Dashboard",
@@ -14,7 +15,15 @@ export default async function AdminPortalPage() {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
 
-  const choices = getAvailableAdminDashboardChoices(session.permissions);
+  if (!isSuperAdminRole(session.roleCodes)) {
+    if (session.roleCodes.includes("cms_editor")) redirect("/admin/media");
+    if (session.roleCodes.includes("event_admin")) redirect("/admin");
+  }
+
+  const choices = getAvailableAdminDashboardChoices(
+    session.permissions,
+    session.roleCodes,
+  );
   if (choices.length === 0) redirect("/admin/access-denied");
 
   return (
@@ -29,7 +38,7 @@ export default async function AdminPortalPage() {
             <h1 id="admin-dashboard-portal-title">Pilih Dashboard</h1>
             <p>Pilih halaman administrasi yang ingin Anda buka.</p>
           </div>
-          <form action={logout}>
+          <form action={logout} data-admin-logout="">
             <button className="zas-admin-logout" type="submit">
               Keluar
             </button>
@@ -44,7 +53,11 @@ export default async function AdminPortalPage() {
             >
               <div>
                 <p className="zas-admin-eyebrow">
-                  {choice.kind === "event" ? "EVENT DASHBOARD" : "MEDIA CMS"}
+                  {choice.kind === "event"
+                    ? "EVENT DASHBOARD"
+                    : choice.kind === "cms"
+                      ? "MEDIA CMS"
+                      : "ADMINISTRATOR"}
                 </p>
                 <h2>{choice.title}</h2>
                 <p>{choice.description}</p>

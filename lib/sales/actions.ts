@@ -4,8 +4,11 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdminPermission } from "@/lib/admin/authorization";
-import { prisma } from "@/lib/db";
+import {
+  isAdminAuthorizedForEvent,
+  requireAdminPermission,
+} from "@/lib/admin/authorization";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import { buildAttributionCommissionAdjustments } from "@/lib/sales/commission-calculation";
 import { checkSalesMemberPlacement } from "@/lib/sales/hierarchy";
 import type { SalesPosition } from "@/lib/sales/labels";
@@ -38,37 +41,17 @@ async function authorizeSalesManager(eventId: string) {
   );
   if (!session) redirect("/admin/login");
   if (!decision.allowed) redirect("/admin/access-denied");
+  if (
+    !await isAdminAuthorizedForEvent(
+      session.id,
+      SALES_MANAGE_PERMISSION,
+      eventId,
+      "marketing_director",
+    )
+  ) {
+    redirect("/admin/access-denied");
+  }
   return { session };
-}
-
-async function salesManagerIsStillAuthorized(
-  transaction: Prisma.TransactionClient,
-  adminUserId: string,
-  eventId: string,
-): Promise<boolean> {
-  const user = await transaction.adminUser.findFirst({
-    where: {
-      id: adminUserId,
-      status: "active",
-      eventAssignments: { some: { eventId } },
-      userRoles: {
-        some: {
-          role: {
-            permissions: {
-              some: { permission: { code: SALES_MANAGE_PERMISSION } },
-            },
-          },
-        },
-      },
-      NOT: {
-        userRoles: {
-          some: { role: { code: "marketing_director" } },
-        },
-      },
-    },
-    select: { id: true },
-  });
-  return user !== null;
 }
 
 async function validatePlacementInTransaction(
@@ -155,14 +138,11 @@ export async function saveSalesMember(
     };
   }
   const input = validation.data;
+  await authorizeSalesManager(eventId);
 
   let codes: { memberName: string; memberCode: string; referralCode: string };
   try {
     codes = await prisma.$transaction(async (transaction) => {
-      if (!(await salesManagerIsStillAuthorized(transaction, session.id, eventId))) {
-        throw new Error("Sales-management permission changed during the request.");
-      }
-
       const current = memberId
         ? await transaction.salesMember.findFirst({
             where: { id: memberId, eventId },
@@ -387,6 +367,7 @@ export async function deleteOrDeactivateSalesMember(
 ): Promise<void> {
   const { session } = await authorizeSalesManager(eventId);
   if (!UUID_PATTERN.test(memberId)) redirect("/admin/access-denied");
+  await authorizeSalesManager(eventId);
 
   try {
     const outcome = await prisma.$transaction(async (transaction) => {
@@ -395,9 +376,6 @@ export async function deleteOrDeactivateSalesMember(
         select: { id: true, status: true, position: true, memberCode: true },
       });
       if (!member) return "missing" as const;
-      if (!(await salesManagerIsStillAuthorized(transaction, session.id, eventId))) {
-        return "forbidden" as const;
-      }
       if (member.status === "inactive") return "already_inactive" as const;
 
       const [registrationCount, commissionCount, subordinateCount] = await Promise.all([
@@ -435,7 +413,7 @@ export async function deleteOrDeactivateSalesMember(
       });
       return preserveHistory ? "deactivated" as const : "deleted" as const;
     });
-    if (outcome === "forbidden" || outcome === "missing") redirect("/admin/access-denied");
+    if (outcome === "missing") redirect("/admin/access-denied");
     revalidatePath("/admin/sales");
   } catch (error) {
     if (isNextRedirectSignal(error)) throw error;
@@ -450,6 +428,7 @@ export async function toggleSalesMemberStatus(
 ): Promise<void> {
   const { session } = await authorizeSalesManager(eventId);
   if (!UUID_PATTERN.test(memberId)) redirect("/admin/access-denied");
+  await authorizeSalesManager(eventId);
   try {
     const outcome = await prisma.$transaction(async (transaction) => {
       const member = await transaction.salesMember.findFirst({
@@ -457,9 +436,6 @@ export async function toggleSalesMemberStatus(
         select: { id: true, status: true, position: true, supervisorMemberId: true },
       });
       if (!member) return "missing" as const;
-      if (!(await salesManagerIsStillAuthorized(transaction, session.id, eventId))) {
-        return "forbidden" as const;
-      }
       const status = member.status === "active" ? "inactive" : "active";
       if (status === "active") {
         await validatePlacementInTransaction(transaction, {
@@ -486,7 +462,7 @@ export async function toggleSalesMemberStatus(
       });
       return "updated" as const;
     });
-    if (outcome === "forbidden" || outcome === "missing") redirect("/admin/access-denied");
+    if (outcome === "missing") redirect("/admin/access-denied");
     revalidatePath("/admin/sales");
   } catch (error) {
     if (isNextRedirectSignal(error)) throw error;
@@ -511,15 +487,13 @@ export async function correctRegistrationAttribution(
   ) {
     return { error: "Format kode referral tidak valid." };
   }
+  await authorizeSalesManager(eventId);
 
   try {
     const outcome = await prisma.$transaction(async (transaction) => {
       await transaction.$queryRaw(
         Prisma.sql`SELECT id FROM registrations WHERE id = ${registrationId}::uuid FOR UPDATE`,
       );
-      if (!(await salesManagerIsStillAuthorized(transaction, session.id, eventId))) {
-        return "forbidden" as const;
-      }
       const registration = await transaction.registration.findFirst({
         where: { id: registrationId, eventId },
         select: {
@@ -633,7 +607,6 @@ export async function correctRegistrationAttribution(
       return "updated" as const;
     });
     switch (outcome) {
-      case "forbidden":
       case "missing":
         return { error: "Registrasi tidak ditemukan atau izin sudah tidak berlaku." };
       case "commission_invoice_missing":

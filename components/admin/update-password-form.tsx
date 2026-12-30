@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { clearAdminSessionAfterPasswordReset } from "@/app/admin/actions";
+import { revokeAdminSessionsForPasswordReset } from "@/app/admin/actions";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser-client";
 
 const RECOVERY_MARKER = "zas-password-recovery-at";
@@ -43,6 +43,7 @@ export function UpdatePasswordForm() {
 
   useEffect(() => {
     const urlParams = getRecoveryUrlParams();
+    const isInvitationLink = urlParams.get("type") === "invite";
     if (
       urlParams.has("error") ||
       urlParams.has("error_code") ||
@@ -73,7 +74,11 @@ export function UpdatePasswordForm() {
     const markerWasValid = isValidRecoveryMarker();
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
-        if (event === "PASSWORD_RECOVERY" && session) {
+        if (
+          session &&
+          (event === "PASSWORD_RECOVERY" ||
+            (event === "SIGNED_IN" && isInvitationLink))
+        ) {
           recoveryEventReceived.current = true;
           window.sessionStorage.setItem(RECOVERY_MARKER, String(Date.now()));
           setStatus("ready");
@@ -120,6 +125,30 @@ export function UpdatePasswordForm() {
     setPending(true);
     try {
       const supabase = getSupabaseBrowserClient();
+      const { data: { session }, error: sessionError } =
+        await supabase.auth.getSession();
+      if (sessionError || !session?.access_token) {
+        setStatus("invalid");
+        window.sessionStorage.removeItem(RECOVERY_MARKER);
+        setError(INVALID_LINK_MESSAGE);
+        return;
+      }
+
+      try {
+        await revokeAdminSessionsForPasswordReset(session.access_token);
+      } catch (revocationError) {
+        console.error(
+          "Could not revoke admin sessions before password recovery.",
+          revocationError instanceof Error
+            ? revocationError.message
+            : "Unknown error",
+        );
+        setError(
+          "Unable to secure existing administrator sessions. The password was not changed; please try again.",
+        );
+        return;
+      }
+
       const { error: updateError } = await supabase.auth.updateUser({
         password: newPassword,
       });
@@ -132,19 +161,6 @@ export function UpdatePasswordForm() {
         } else {
           setError("Unable to update the password. Please try again.");
         }
-        return;
-      }
-
-      try {
-        await clearAdminSessionAfterPasswordReset();
-      } catch (sessionError) {
-        console.error(
-          "Could not clear the current admin session after password recovery.",
-          sessionError instanceof Error ? sessionError.message : "Unknown error",
-        );
-        setMessage(
-          "Password updated. Close this browser session and sign in again with your new password.",
-        );
         return;
       }
 

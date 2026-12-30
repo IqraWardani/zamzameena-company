@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import { readEventKeyVisualObject } from "@/lib/key-visual/storage";
 import { MAX_KEY_VISUAL_BYTES } from "@/lib/key-visual/validation";
 

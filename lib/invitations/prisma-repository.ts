@@ -1,40 +1,21 @@
 import "server-only";
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { isAdminAuthorizedForEvent } from "@/lib/admin/authorization";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import type {
   InvitationCollectionRepository,
   InvitationCollectionTransaction,
 } from "@/lib/invitations/collection-service";
 
 export const prismaInvitationCollectionRepository: InvitationCollectionRepository = {
+  isStaffAuthorized: (adminUserId, eventId) =>
+    isAdminAuthorizedForEvent(adminUserId, "invitations.collect", eventId),
   transaction<T>(
     work: (transaction: InvitationCollectionTransaction) => Promise<T>,
   ): Promise<T> {
     return prisma.$transaction(async (transaction) => {
       const repositoryTransaction: InvitationCollectionTransaction = {
-        async isStaffAuthorized(adminUserId, eventId) {
-          const staff = await transaction.adminUser.findFirst({
-            where: {
-              id: adminUserId,
-              status: "active",
-              eventAssignments: { some: { eventId } },
-              userRoles: {
-                some: {
-                  role: {
-                    permissions: {
-                      some: {
-                        permission: { code: "invitations.collect" },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-            select: { id: true },
-          });
-          return Boolean(staff);
-        },
         async lockInvitationCode(eventId, code) {
           await transaction.$queryRaw(
             Prisma.sql`SELECT id FROM invitation_codes WHERE event_id = ${eventId}::uuid AND code = ${code} FOR UPDATE`,

@@ -8,14 +8,18 @@ import {
 import type { AdminSummaryMetric } from "@/components/admin/admin-summary-cards";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import { requireAdminPermission } from "@/lib/admin/authorization";
+import {
+  getAdminEventIds,
+  requireAdminPermission,
+} from "@/lib/admin/authorization";
 import {
   ADMIN_DELETED_REGISTRATION_REASON,
   isRegistrationDeletionEligible,
 } from "@/lib/admin/registration-deletion";
 import { getParticipantPaymentStatus, getParticipantPaymentWhere } from "@/lib/payments/participant-status";
 import { REGISTRATION_DETAIL_ANSWER_KEYS } from "@/lib/registration/validation";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
+import { cmsPrisma } from "@/lib/db/cms";
 
 export const metadata: Metadata = {
   title: "Manajemen Peserta",
@@ -55,9 +59,10 @@ export default async function AdminPaymentReviewPage({
   if (!session) redirect("/admin/login");
   if (!decision.allowed) redirect("/admin/access-denied");
 
-  const events = session.eventIds.length
+  const eventIds = await getAdminEventIds(session.id);
+  const events = eventIds.length
     ? await prisma.event.findMany({
-        where: { id: { in: [...session.eventIds] } },
+        where: { id: { in: eventIds } },
         select: { id: true, name: true, slug: true, startsAt: true },
         orderBy: [{ startsAt: "desc" }, { name: "asc" }],
       })
@@ -243,7 +248,7 @@ export default async function AdminPaymentReviewPage({
               submittedAt: true,
               reviewedAt: true,
               reviewNote: true,
-              reviewedBy: { select: { fullName: true } },
+              reviewedByAdminUserId: true,
             },
           },
         },
@@ -252,7 +257,7 @@ export default async function AdminPaymentReviewPage({
         select: {
           collectedAt: true,
           method: true,
-          collectedBy: { select: { fullName: true } },
+          collectedByAdminUserId: true,
         },
       },
       tickets: { select: { id: true }, take: 1 },
@@ -260,6 +265,28 @@ export default async function AdminPaymentReviewPage({
       salesCommissions: { select: { id: true }, take: 1 },
     },
   });
+
+  const actorAdminIds = [
+    ...new Set(
+      registrations.flatMap((registration) => [
+        ...registration.invoices.flatMap((invoice) =>
+          invoice.payments.flatMap((payment) =>
+            payment.reviewedByAdminUserId ? [payment.reviewedByAdminUserId] : [],
+          ),
+        ),
+        ...(registration.invitationCollection
+          ? [registration.invitationCollection.collectedByAdminUserId]
+          : []),
+      ]),
+    ),
+  ];
+  const actorAdmins = actorAdminIds.length
+    ? await cmsPrisma.adminUser.findMany({
+        where: { id: { in: actorAdminIds } },
+        select: { id: true, fullName: true },
+      })
+    : [];
+  const actorNames = new Map(actorAdmins.map((admin) => [admin.id, admin.fullName]));
 
   const registrationProofDocuments = registrations.length
     ? await prisma.privateDocument.findMany({
@@ -392,7 +419,9 @@ export default async function AdminPaymentReviewPage({
             submittedAt: payment.submittedAt.toISOString(),
             reviewedAt: payment.reviewedAt?.toISOString() ?? null,
             reviewNote: payment.reviewNote,
-            reviewerName: payment.reviewedBy?.fullName ?? null,
+            reviewerName: payment.reviewedByAdminUserId
+              ? actorNames.get(payment.reviewedByAdminUserId) ?? null
+              : null,
             proof: document
               ? { id: document.id, filename: document.originalFilename }
               : null,
@@ -402,7 +431,9 @@ export default async function AdminPaymentReviewPage({
         ? {
             collectedAt: registration.invitationCollection.collectedAt.toISOString(),
             method: registration.invitationCollection.method,
-            collectorName: registration.invitationCollection.collectedBy.fullName,
+            collectorName:
+              actorNames.get(registration.invitationCollection.collectedByAdminUserId) ??
+              "Akun admin tidak ditemukan",
           }
         : null,
       canDeleteRegistration: isRegistrationDeletionEligible({

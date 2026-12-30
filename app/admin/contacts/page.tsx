@@ -3,13 +3,17 @@ import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard"
 import { ContactStatusForm } from "@/components/admin/contact-status-form";
 import type { AdminSummaryMetric } from "@/components/admin/admin-summary-cards";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import { requireAdminPermission } from "@/lib/admin/authorization";
+import {
+  getAdminEventIds,
+  requireAdminPermission,
+} from "@/lib/admin/authorization";
 import {
   REGISTRATION_DETAIL_ANSWER_KEYS,
   REGISTRATION_QUESTIONS,
 } from "@/lib/registration/validation";
 import { getParticipantPaymentStatus, getParticipantPaymentWhere } from "@/lib/payments/participant-status";
-import { prisma } from "@/lib/db";
+import { cmsPrisma } from "@/lib/db/cms";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import type { Prisma } from "@prisma/client";
 
 type AdminContactsPageProps = {
@@ -90,9 +94,10 @@ export default async function AdminContactsPage({
   if (!session) redirect("/admin/login");
   if (!decision.allowed) redirect("/admin/access-denied");
 
-  const assignedEvents = session.eventIds.length
+  const assignedEventIds = await getAdminEventIds(session.id);
+  const assignedEvents = assignedEventIds.length
     ? await prisma.event.findMany({
-        where: { id: { in: [...session.eventIds] } },
+        where: { id: { in: assignedEventIds } },
         select: { id: true, name: true, slug: true, timezone: true },
         orderBy: [{ startsAt: "desc" }, { name: "asc" }],
       })
@@ -161,7 +166,7 @@ export default async function AdminContactsPage({
           where: { AND: [registrationBaseWhere, getParticipantPaymentWhere("unpaid")] },
         })
       : 0,
-    prisma.contactSubmission.findMany({
+    cmsPrisma.contactSubmission.findMany({
       where: {
         ...(status ? { status } : {}),
         ...(contactQuery

@@ -2,7 +2,7 @@ import { getParticipantPaymentStatus } from "@/lib/payments/participant-status";
 import { buildParticipantWorkbook } from "@/lib/admin/participant-export";
 import { requireAdminPermission } from "@/lib/admin/authorization";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import type { Prisma } from "@prisma/client";
 
 const UUID_PATTERN =

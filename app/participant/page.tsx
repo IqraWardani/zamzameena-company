@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { participantLogout } from "@/app/participant/actions";
 import { PaymentProofForm } from "@/components/registration/payment-proof-form";
 import { getParticipantSession } from "@/lib/participant/session";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 export const metadata: Metadata = {
   title: "My Event Registrations",

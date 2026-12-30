@@ -6,8 +6,11 @@ import {
   SalesDashboardSections,
   type SalesPageSearchParams,
 } from "@/components/admin/sales-dashboard-sections";
-import { requireAdminPermission } from "@/lib/admin/authorization";
-import { prisma } from "@/lib/db";
+import {
+  getAdminEventIds,
+  requireAdminPermission,
+} from "@/lib/admin/authorization";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import { saveSalesMember } from "@/lib/sales/actions";
 import {
   SALES_POSITION_TARGETS,
@@ -31,9 +34,10 @@ export default async function SalesManagementPage({
   if (!session) redirect("/admin/login");
   if (!decision.allowed) redirect("/admin/access-denied");
 
-  const assignedEvents = session.eventIds.length
+  const eventIds = await getAdminEventIds(session.id);
+  const assignedEvents = eventIds.length
     ? await prisma.event.findMany({
-      where: { id: { in: [...session.eventIds] } },
+      where: { id: { in: eventIds } },
       select: { id: true, name: true, slug: true, eventCode: true, timezone: true },
       orderBy: [{ startsAt: "desc" }, { name: "asc" }],
     })

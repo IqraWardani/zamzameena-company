@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import type { SalesPosition } from "@/lib/sales/labels";
 import type {
   RegistrationRepository,

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { authorizeAdmin } from "../lib/admin/access-policy";
+import {
+  getCmsMediaStorageEnvironment,
+  getEventStorageEnvironment,
+} from "../lib/config/storage-environment";
 import { MEDIA_PERMISSIONS, validateMediaPostFormData } from "../lib/media/validation";
 import {
   applyMediaSubmissionIntent,
@@ -13,6 +17,55 @@ import {
 const CATEGORY_ID = "2fc2f31a-e878-4e31-b0df-f8f16e958f34";
 const MEDIA_ID = "7ef7a30c-13de-428c-9192-b4719b2307a2";
 const ADMIN_ID = "1bcb847d-1185-49e5-b4f3-0e16328e6f56";
+
+test("CMS media storage keeps using the legacy bucket until explicit cutover approval", () => {
+  const environment = getCmsMediaStorageEnvironment({
+    SUPABASE_URL: "https://legacy.example",
+    SUPABASE_SECRET_KEY: "legacy-secret-placeholder",
+    SUPABASE_STORAGE_BUCKET: "legacy-media",
+    CMS_SUPABASE_URL: "https://cms.example",
+    CMS_SUPABASE_SECRET_KEY: "cms-secret-placeholder",
+    CMS_SUPABASE_STORAGE_BUCKET: "cms-media",
+  });
+  assert.equal(environment.variablePrefix, "SUPABASE");
+  assert.equal(environment.bucket, "legacy-media");
+
+  const approvedEnvironment = getCmsMediaStorageEnvironment({
+    CMS_STORAGE_CUTOVER_APPROVED: "true",
+    SUPABASE_URL: "https://legacy.example",
+    SUPABASE_SECRET_KEY: "legacy-secret-placeholder",
+    SUPABASE_STORAGE_BUCKET: "legacy-media",
+    CMS_SUPABASE_URL: "https://cms.example",
+    CMS_SUPABASE_SECRET_KEY: "cms-secret-placeholder",
+    CMS_SUPABASE_STORAGE_BUCKET: "cms-media",
+  });
+  assert.equal(approvedEnvironment.variablePrefix, "CMS_SUPABASE");
+  assert.equal(approvedEnvironment.bucket, "cms-media");
+});
+
+test("Event Storage prefers its explicit configuration while preserving legacy config", () => {
+  assert.equal(
+    getEventStorageEnvironment({
+      SUPABASE_URL: "https://legacy.example",
+    }).variablePrefix,
+    "SUPABASE",
+  );
+  assert.equal(
+    getEventStorageEnvironment({
+      EVENT_SUPABASE_URL: "https://event.example",
+      SUPABASE_URL: "https://legacy.example",
+    }).variablePrefix,
+    "EVENT_SUPABASE",
+  );
+  assert.equal(
+    getEventStorageEnvironment({
+      CMS_TEST_MODE: "1",
+      CMS_SUPABASE_URL: "http://127.0.0.1:22000",
+      SUPABASE_URL: "https://legacy.example",
+    }).variablePrefix,
+    "CMS_SUPABASE",
+  );
+});
 
 function mediaForm(overrides: Record<string, string> = {}): FormData {
   const formData = new FormData();

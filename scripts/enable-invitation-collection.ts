@@ -1,6 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
-import { getDatabaseUrl } from "../lib/config/database";
+import { PrismaClient } from "../generated/cms";
+import { getCmsDatabaseUrl } from "../lib/config/database";
 
 async function enableInvitationCollection() {
   if (!process.stdin.isTTY) {
@@ -23,7 +23,7 @@ async function enableInvitationCollection() {
   }
 
   const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: getDatabaseUrl() }),
+    adapter: new PrismaPg({ connectionString: getCmsDatabaseUrl() }),
   });
   try {
     const granted = await prisma.$transaction(async (transaction) => {

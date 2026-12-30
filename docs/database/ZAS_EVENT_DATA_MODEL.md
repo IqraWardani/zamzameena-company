@@ -81,7 +81,7 @@ Some rules require a transaction in the Next.js server layer because they span r
 ## Security decisions
 
 - Store admin passwords only as modern adaptive hashes; never in SQL seed files or environment examples.
-- Keep `DATABASE_URL`, storage credentials, email credentials, and signing keys only in local/host environment variables.
+- Keep `CMS_DATABASE_URL`, `EVENT_DATABASE_URL`, storage credentials, email credentials, and signing keys only in local/host environment variables.
 - Do not expose `private_documents.object_key` to untrusted clients.
 - Enforce permissions and event scope in server-side route handlers/server actions, not only in the UI.
 - Public seller lookup is event-scoped, requires a two-character prefix, returns at most eight active memberships, and excludes contact details.

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PublicRegistrationForm } from "@/components/registration/public-registration-form";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 type PublicEventRegistrationPageProps = {
   params: Promise<{ eventSlug: string }>;

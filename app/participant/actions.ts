@@ -12,7 +12,7 @@ import {
   sanitizeOriginalFilename,
   validatePaymentProof,
 } from "@/lib/payments/proof-validation";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 import {
   createInvoiceNumber,
   getEventYear,

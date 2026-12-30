@@ -13,7 +13,7 @@ export default function AdminAccessDeniedPage() {
         <p className="zas-admin-eyebrow">ZAS EVENT ADMINISTRATION</p>
         <h1 id="access-denied-title">Access denied</h1>
         <p>Your account does not have permission to access this area.</p>
-        <form action={logout}>
+        <form action={logout} data-admin-logout="">
           <button className="zas-admin-logout" type="submit">Sign out</button>
         </form>
       </section>

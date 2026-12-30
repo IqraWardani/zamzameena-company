@@ -12,7 +12,7 @@ import {
 } from "@/lib/registration/registration-service";
 import { validateParticipantRegistration } from "@/lib/registration/validation";
 import { deliverInvoiceEmail } from "@/lib/invoices/email-delivery";
-import { prisma } from "@/lib/db";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 export type PublicRegistrationFormState = {
   error?: string;

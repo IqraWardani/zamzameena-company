@@ -1,12 +1,29 @@
-# Database migration folder
+# Legacy Event database migration history
 
-This folder is reserved for additive migration files generated for the ZAS Event schema.
+This is the immutable migration history already associated with the existing Event
+database. It contains historical CMS objects as well as Event SPS changes because
+the application originally used one database. Do not delete, rename, rewrite, or
+replay these migrations against a populated database.
 
-Important constraints for this project:
-- The SQL migration is the source of truth; Prisma schema changes must match it.
-- Do not execute destructive commands such as drop, reset, truncate, or seed.
-- Keep all local development credentials in `.env.local`, never in source control.
-- The final source-of-truth schema remains in `docs/database/ZAS_EVENT_SCHEMA_V1.sql`.
+The Event Prisma config continues to use this directory so the deployed Event
+database's recorded migration IDs remain available. New CMS migrations live under
+`prisma/cms/migrations`; new Event-only changes are appended here. Legacy CMS
+tables and their migration records remain in the Event database as an archive and
+are not part of Event runtime queries.
+
+CMS-Test provisions a separate local `event_test` database beside the existing
+local CMS database and deploys this entire unchanged history to it, including
+legacy CMS migrations 0013 and 0014. Those migrations leave unused CMS media
+objects in the Event database; the runtime Event client does not query them. The
+verified CMS-Test runner permits this local deployment only after it confirms the
+saved stack identity and exact local database target. It never uses the production
+Event URL. Never reset, drop, truncate, or recreate an existing database or
+volume.
+
+The Event database split migration must still be tested against a disposable clone
+with representative schema, data, and `_prisma_migrations` metadata before
+production deployment. Do not run `prisma migrate deploy` against production
+until that test and the written cutover approval are complete.
 
 Before applying `20261116_0003_standardize_invoice_numbers`, create and verify a full
 database backup. The migration preserves every previous invoice number in
@@ -78,3 +95,37 @@ schema objects and leaves existing categories and article rows unchanged.
 a `TRUE` default, preserving the previous public behavior for existing gallery
 images. New uploads explicitly use the editor's checkbox selection. It does not
 change image objects or article content.
+
+`20270116_0015_event_database_split` removes only Event-runtime foreign keys to
+the legacy `admin_users` table and creates `event_audit_logs` for new Event audit
+records. The legacy `admin_users`, RBAC, CMS, and mixed historical `audit_logs`
+tables remain untouched in the Event database as archives. Do not apply this
+migration until the Event clone test confirms the expected constraint names,
+schema, and rollback procedure.
+
+The split migration is transactional and has SQL preconditions for the Event
+runtime tables plus a postcondition that rejects remaining foreign keys from
+runtime tables to `admin_users`. These checks do not prove that the live
+`_prisma_migrations` history matches this repository. Before rehearsal, restore a
+representative Event backup into an isolated clone and compare every migration
+name, checksum, completion state, schema object, and relevant row count.
+
+On that clone only, record the Event migration status before and after the
+rehearsal. Before applying the split migration, confirm the eight required Event
+tables exist and record the foreign keys to `admin_users`. After applying it,
+confirm those Event business tables' row counts and primary-key sets are
+unchanged, no runtime foreign key still targets `admin_users`, and the new
+`event_audit_logs` table has the expected structure. Also run the public
+registration, payment, ticket, invitation, sales, and check-in regression
+scenarios against disposable data. This rehearsal has not been performed.
+
+There is no automatic rollback SQL for migration 0015. Re-adding detached
+constraints may fail if scalar admin IDs have become orphaned, and new
+`event_audit_logs` rows must not be discarded or silently merged into the
+historical mixed `audit_logs`. Treat the change as forward-only unless a
+separately reviewed rollback procedure is proven on the clone.
+
+The `20270116` migration prefix is later than the repository's known
+implementation date. It has not been renamed because local files cannot prove
+whether an ID was recorded in any external database. Confirm status with the
+database owner before finalizing or applying a migration history change.

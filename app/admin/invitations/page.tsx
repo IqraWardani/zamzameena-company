@@ -6,8 +6,11 @@ import {
 } from "@/components/admin/invitation-forms";
 import { AdminSharedDashboard } from "@/components/admin/admin-shared-dashboard";
 import { EVENT_PERMISSIONS } from "@/lib/admin/event-validation";
-import { requireAdminPermission } from "@/lib/admin/authorization";
-import { prisma } from "@/lib/db";
+import {
+  getAdminEventIds,
+  requireAdminPermission,
+} from "@/lib/admin/authorization";
+import { eventPrisma as prisma } from "@/lib/db/event";
 
 type InvitationsPageProps = {
   searchParams: Promise<{ eventId?: string; q?: string; readyPage?: string }>;
@@ -45,15 +48,16 @@ export default async function AdminInvitationsPage({
   if (!session) redirect("/admin/login");
   if (!decision.allowed) redirect("/admin/access-denied");
 
-  const events = session.eventIds.length
+  const eventIds = await getAdminEventIds(session.id);
+  const events = eventIds.length
     ? await prisma.event.findMany({
-        where: { id: { in: [...session.eventIds] } },
+        where: { id: { in: eventIds } },
         select: { id: true, name: true, startsAt: true, timezone: true },
         orderBy: { startsAt: "desc" },
       })
     : [];
   const selectedEventId = requestedEventId || events[0]?.id;
-  if (selectedEventId && !session.eventIds.includes(selectedEventId)) {
+  if (selectedEventId && !eventIds.includes(selectedEventId)) {
     if (UUID_PATTERN.test(selectedEventId)) {
       await requireAdminPermission(
         EVENT_PERMISSIONS.collectInvitations,

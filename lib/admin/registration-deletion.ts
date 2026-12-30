@@ -35,7 +35,6 @@ export type RegistrationDeletionAudit = {
 export interface RegistrationDeletionTransaction {
   lockRegistration(registrationId: string): Promise<void>;
   findRegistration(registrationId: string): Promise<RegistrationDeletionRecord | null>;
-  isAdminAuthorized(adminUserId: string, eventId: string): Promise<boolean>;
   getTimestamp(): Promise<Date>;
   cancelRegistration(input: {
     registrationId: string;
@@ -49,6 +48,8 @@ export interface RegistrationDeletionTransaction {
 }
 
 export interface RegistrationDeletionDatabase {
+  findRegistrationEventId(registrationId: string): Promise<string | null>;
+  isAdminAuthorized(adminUserId: string, eventId: string): Promise<boolean>;
   transaction<T>(
     work: (transaction: RegistrationDeletionTransaction) => Promise<T>,
   ): Promise<T>;
@@ -83,13 +84,17 @@ export async function softDeleteUnpaidRegistration(
   database: RegistrationDeletionDatabase,
   input: { registrationId: string; actorAdminUserId: string },
 ): Promise<RegistrationDeletionResult> {
+  const eventId = await database.findRegistrationEventId(input.registrationId);
+  if (!eventId) return "not_found";
+  if (!await database.isAdminAuthorized(input.actorAdminUserId, eventId)) {
+    return "forbidden";
+  }
+
   return database.transaction(async (transaction) => {
     await transaction.lockRegistration(input.registrationId);
     const registration = await transaction.findRegistration(input.registrationId);
     if (!registration) return "not_found";
-    if (!await transaction.isAdminAuthorized(input.actorAdminUserId, registration.eventId)) {
-      return "forbidden";
-    }
+    if (registration.eventId !== eventId) return "not_found";
     if (!isRegistrationDeletionEligible(registration)) return "ineligible";
 
     const now = await transaction.getTimestamp();
