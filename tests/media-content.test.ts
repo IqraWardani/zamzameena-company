@@ -5,6 +5,7 @@ import {
   getMediaImagePresentation,
   getMediaDocumentImageIds,
   getMediaDocumentText,
+  isMediaImageReferencedInline,
   MEDIA_IMAGE_PRESET_WIDTHS,
   normalizeSubmittedMediaContent,
   parseMediaVideoUrl,
@@ -98,6 +99,17 @@ test("checked inline images are omitted from the public gallery by gallery ID", 
     ),
     [GALLERY_ID, OTHER_GALLERY_ID],
   );
+});
+
+test("inline image visibility follows article references, not the gallery checkbox", () => {
+  const content = documentEnvelope({
+    type: "doc",
+    content: [{ type: "galleryImage", attrs: { galleryId: GALLERY_ID } }],
+  });
+
+  assert.equal(isMediaImageReferencedInline(content, GALLERY_ID), true);
+  assert.equal(isMediaImageReferencedInline(content, OTHER_GALLERY_ID), false);
+  assert.equal(isMediaImageReferencedInline("Legacy article text", GALLERY_ID), false);
 });
 
 test("legacy gallery rows remain public until an editor changes their status", () => {
